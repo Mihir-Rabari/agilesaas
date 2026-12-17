@@ -38,6 +38,10 @@ describe("admin middleware", () => {
     process.env.ADMIN_IP_ALLOWLIST = "203.0.113.0/24";
     expect(middleware(req("/sign-in", { "x-forwarded-for": "198.51.100.1" })).status).toBe(403);
     expect(middleware(req("/sign-in", { "x-forwarded-for": "203.0.113.10" })).status).toBe(200);
+    // A spoofed allowlisted value in front of the real peer must not pass.
+    expect(
+      middleware(req("/sign-in", { "x-forwarded-for": "203.0.113.10, 198.51.100.1" })).status,
+    ).toBe(403);
     expect(middleware(req("/sign-in")).status).toBe(403);
   });
 });

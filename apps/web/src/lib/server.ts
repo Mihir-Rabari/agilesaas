@@ -4,6 +4,7 @@ import { createDb, DrizzleAuditSink, type DbHandle } from "@agilesaas/db";
 import { createIntegrationProvider } from "@agilesaas/integrations";
 import { createPaymentProvider } from "@agilesaas/payments";
 import { AuditLogger } from "@agilesaas/security";
+import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
 
 /**
  * Lazily created server singletons. Nothing here runs at import time, so `next build`
@@ -41,5 +42,8 @@ export function getAudit(): AuditLogger {
 }
 
 export function clientIp(req: Request): string | undefined {
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
+  return clientIpFromForwarded(
+    req.headers.get("x-forwarded-for"),
+    trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
+  );
 }

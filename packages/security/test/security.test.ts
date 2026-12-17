@@ -3,6 +3,8 @@ import {
   AuditLogger,
   MemoryAuditSink,
   MemoryRateLimiter,
+  clientIpFromForwarded,
+  trustedHopsFromEnv,
   RedisRateLimiter,
   buildCsp,
   escapeHtml,
@@ -106,5 +108,24 @@ describe("webhook", () => {
     expect(verifyHmacSignature(body + " ", sig, "s3cret")).toBe(false);
     expect(verifyHmacSignature(body, "short", "s3cret")).toBe(false);
     expect(verifyHmacSignature(body, null, "s3cret")).toBe(false);
+  });
+});
+
+describe("clientIpFromForwarded", () => {
+  it("takes the entry appended by the trusted proxy, not the client's", () => {
+    expect(clientIpFromForwarded("1.2.3.4, 9.9.9.9")).toBe("9.9.9.9");
+    expect(clientIpFromForwarded("1.2.3.4, 5.5.5.5, 9.9.9.9", 2)).toBe("5.5.5.5");
+  });
+
+  it("returns undefined for missing, short or invalid input", () => {
+    expect(clientIpFromForwarded(null)).toBeUndefined();
+    expect(clientIpFromForwarded("1.1.1.1", 2)).toBeUndefined();
+    expect(clientIpFromForwarded("1.1.1.1", 0)).toBeUndefined();
+  });
+
+  it("parses TRUSTED_PROXY_HOPS with a default of 1", () => {
+    expect(trustedHopsFromEnv(undefined)).toBe(1);
+    expect(trustedHopsFromEnv("abc")).toBe(1);
+    expect(trustedHopsFromEnv("2")).toBe(2);
   });
 });

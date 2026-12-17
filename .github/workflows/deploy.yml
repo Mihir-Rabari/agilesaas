@@ -11,7 +11,10 @@ on:
         type: choice
         options: [dev, prod]
         default: dev
-  push:
+  # Deploy dev only after CI succeeded for a push to main.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 concurrency:
@@ -24,10 +27,12 @@ permissions:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment || 'dev' }}
     env:
       DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
+      IMAGE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +42,8 @@ jobs:
           - { name: mcp, dockerfile: apps/mcp-server/Dockerfile }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -50,7 +57,7 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          IMAGE="$REGISTRY/agilesaas/${{ matrix.app.name }}:${GITHUB_SHA}"
+          IMAGE="$REGISTRY/agilesaas/${{ matrix.app.name }}:${IMAGE_SHA}"
           docker build -f "${{ matrix.app.dockerfile }}" -t "$IMAGE" .
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"

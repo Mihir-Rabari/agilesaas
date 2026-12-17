@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseAdminEnv } from "@/lib/env";
 import { decideAccess } from "@/lib/guard";
-import { ipAllowed } from "@/lib/ip";
+import { clientIpFrom, ipAllowed } from "@/lib/ip";
 
 const base = {
   ADMIN_AUTH_SECRET: "a".repeat(32),
@@ -22,6 +22,25 @@ describe("admin env", () => {
   });
 });
 
+describe("admin MFA default", () => {
+  it("is on in production, off in development, and overridable", () => {
+    expect(parseAdminEnv({ ...base, NODE_ENV: "production" }).policy.requireMfa).toBe(true);
+    expect(parseAdminEnv({ ...base, NODE_ENV: "development" }).policy.requireMfa).toBe(false);
+    expect(
+      parseAdminEnv({ ...base, NODE_ENV: "production", ADMIN_REQUIRE_MFA: "false" }).policy
+        .requireMfa,
+    ).toBe(false);
+  });
+});
+
+describe("clientIpFrom", () => {
+  it("ignores client-supplied left-most X-Forwarded-For entries", () => {
+    const h = new Headers({ "x-forwarded-for": "203.0.113.10, 198.51.100.7" });
+    expect(clientIpFrom(h)).toBe("198.51.100.7");
+    expect(ipAllowed(clientIpFrom(h), ["203.0.113.0/24"])).toBe(false);
+  });
+});
+
 describe("decideAccess", () => {
   const policy = (over = {}) => ({
     adminEmails: ["boss@example.com"],
@@ -31,11 +50,18 @@ describe("decideAccess", () => {
   });
 
   it("allows allowlisted emails case-insensitively", () => {
-    expect(decideAccess({ email: "BOSS@example.com" }, policy())).toBe("ok");
+    expect(decideAccess({ email: "BOSS@example.com", emailVerified: true }, policy())).toBe("ok");
   });
 
   it("denies everyone when the allowlist is empty", () => {
     expect(decideAccess({ email: "boss@example.com" }, policy({ adminEmails: [] }))).toBe(
+      "forbidden",
+    );
+  });
+
+  it("denies an allowlisted email that is not verified (pre-registered on the web app)", () => {
+    expect(decideAccess({ email: "boss@example.com" }, policy())).toBe("forbidden");
+    expect(decideAccess({ email: "boss@example.com", emailVerified: false }, policy())).toBe(
       "forbidden",
     );
   });
@@ -46,8 +72,12 @@ describe("decideAccess", () => {
 
   it("enforces MFA when required", () => {
     const p = policy({ requireMfa: true });
-    expect(decideAccess({ email: "boss@example.com" }, p)).toBe("mfa_required");
-    expect(decideAccess({ email: "boss@example.com", twoFactorEnabled: true }, p)).toBe("ok");
+    expect(decideAccess({ email: "boss@example.com", emailVerified: true }, p)).toBe(
+      "mfa_required",
+    );
+    expect(
+      decideAccess({ email: "boss@example.com", emailVerified: true, twoFactorEnabled: true }, p),
+    ).toBe("ok");
   });
 });
 

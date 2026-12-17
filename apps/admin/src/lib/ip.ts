@@ -1,3 +1,5 @@
+import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
+
 function ipv4ToInt(ip: string): number | null {
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
@@ -28,9 +30,15 @@ export function ipAllowed(ip: string | undefined, allowlist: string[]): boolean 
   return allowlist.some((entry) => matches(ip, entry));
 }
 
-/** Left-most X-Forwarded-For hop. Only trust this behind a proxy that sets the header (ALB). */
+/**
+ * Client IP as appended by the trusted proxy chain (right-most entries, see TRUSTED_PROXY_HOPS).
+ * The left-most entry is client controlled and is never used.
+ */
 export function clientIpFrom(headers: Headers): string | undefined {
-  return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
+  return clientIpFromForwarded(
+    headers.get("x-forwarded-for"),
+    trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
+  );
 }
 
 export function splitList(value: string): string[] {

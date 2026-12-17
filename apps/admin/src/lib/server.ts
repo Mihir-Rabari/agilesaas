@@ -26,7 +26,7 @@ export function getAuth(): Auth {
         appName: "AgileSaaS Admin",
         trustedOrigins: [url],
         cookiePrefix: ADMIN_COOKIE_PREFIX,
-        emailPassword: { enabled: true, requireEmailVerification: false, disableSignUp: true },
+        emailPassword: { enabled: true, requireEmailVerification: true, disableSignUp: true },
         socialProviders: {},
         organizations: false,
         passkey: false,

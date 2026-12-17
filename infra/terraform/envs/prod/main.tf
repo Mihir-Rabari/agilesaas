@@ -164,7 +164,9 @@ module "svc_web" {
     NEXT_PUBLIC_SITE_URL = "${local.scheme}://${local.apps.web.host}"
     SERVICE_NAME         = "web"
   })
-  secret_arns = local.common_secrets
+  secret_arns = merge(local.common_secrets, {
+    RAZORPAY_WEBHOOK_SECRET = module.secrets.arns["RAZORPAY_WEBHOOK_SECRET"]
+  })
 }
 
 module "svc_admin" {
@@ -190,8 +192,11 @@ module "svc_admin" {
   desired_count          = 1
   log_retention_days     = var.log_retention_days
   environment = merge(local.common_env, {
-    ADMIN_URL    = "${local.scheme}://${local.apps.admin.host}"
-    SERVICE_NAME = "admin"
+    ADMIN_URL          = "${local.scheme}://${local.apps.admin.host}"
+    ADMIN_EMAILS       = join(",", var.admin_emails)
+    ADMIN_IP_ALLOWLIST = join(",", var.admin_ip_allowlist)
+    ADMIN_REQUIRE_MFA  = tostring(var.admin_require_mfa)
+    SERVICE_NAME       = "admin"
   })
   secret_arns = {
     DATABASE_URL      = module.secrets.arns["DATABASE_URL"]

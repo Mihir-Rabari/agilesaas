@@ -10,4 +10,9 @@ mcp_domain   = "mcp.dev.example.com"
 # Restrict the admin app at the load balancer, for example your office or VPN range.
 admin_allowed_cidrs = []
 
+# Admin app policy. The account must also have a verified email.
+admin_emails       = ["you@example.com"]
+admin_ip_allowlist = []
+admin_require_mfa  = true
+
 alarm_email = ""

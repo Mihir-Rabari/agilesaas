@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MemoryRateLimiter, rateLimitHeaders } from "@agilesaas/security/rate-limit";
+import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
 import { hasSessionCookie } from "@/lib/cookies";
 import { webSecurityHeaders } from "@/lib/security";
 
@@ -25,7 +26,11 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 
   if (pathname.startsWith("/api/") && pathname !== "/api/health") {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+    const ip =
+      clientIpFromForwarded(
+        req.headers.get("x-forwarded-for"),
+        trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
+      ) ?? "unknown";
     const result = await limiter.consume(ip);
     if (!result.allowed) {
       const res = NextResponse.json({ error: "rate limited" }, { status: 429 });

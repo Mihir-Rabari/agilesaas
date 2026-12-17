@@ -54,6 +54,24 @@ variable "admin_allowed_cidrs" {
   default     = []
 }
 
+variable "admin_emails" {
+  description = "Emails allowed to use the admin app. Empty denies everyone. The account must also have a verified email."
+  type        = list(string)
+  default     = []
+}
+
+variable "admin_ip_allowlist" {
+  description = "IPs or IPv4 CIDRs the admin app accepts (checked on the ALB-appended X-Forwarded-For entry). Empty disables the app-level check."
+  type        = list(string)
+  default     = []
+}
+
+variable "admin_require_mfa" {
+  description = "Require two-factor for admin users."
+  type        = bool
+  default     = true
+}
+
 variable "db_instance_class" {
   type    = string
   default = "db.t4g.micro"

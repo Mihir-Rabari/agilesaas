@@ -42,4 +42,13 @@ describe("web middleware", () => {
     }
     expect(last).toBe(429);
   });
+
+  it("does not let a spoofed left-most X-Forwarded-For dodge the limit", async () => {
+    let last = 200;
+    for (let i = 0; i < 125; i++) {
+      const headers = { "x-forwarded-for": `10.9.${i}.1, 203.0.113.77` };
+      last = (await middleware(req("/api/contact", { headers }))).status;
+    }
+    expect(last).toBe(429);
+  });
 });

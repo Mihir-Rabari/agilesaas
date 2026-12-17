@@ -7,10 +7,7 @@ const adminSchema = z.object({
   ADMIN_URL: z.string().url().default("http://localhost:3001"),
   ADMIN_EMAILS: z.string().default(""),
   ADMIN_IP_ALLOWLIST: z.string().default(""),
-  ADMIN_REQUIRE_MFA: z
-    .enum(["true", "false", "1", "0", ""])
-    .default("false")
-    .transform((v) => v === "true" || v === "1"),
+  ADMIN_REQUIRE_MFA: z.enum(["true", "false", "1", "0", ""]).default(""),
 });
 
 export interface AdminPolicy {
@@ -44,7 +41,11 @@ export function parseAdminEnv(source: Record<string, string | undefined> = proce
     policy: {
       adminEmails: splitList(admin.ADMIN_EMAILS).map((e) => e.toLowerCase()),
       ipAllowlist: splitList(admin.ADMIN_IP_ALLOWLIST),
-      requireMfa: admin.ADMIN_REQUIRE_MFA,
+      // Unset means on in production, off elsewhere. An explicit value always wins.
+      requireMfa:
+        admin.ADMIN_REQUIRE_MFA === ""
+          ? base.NODE_ENV === "production"
+          : admin.ADMIN_REQUIRE_MFA === "true" || admin.ADMIN_REQUIRE_MFA === "1",
     },
   };
 }
