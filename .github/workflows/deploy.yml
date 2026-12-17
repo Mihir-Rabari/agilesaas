@@ -1,0 +1,70 @@
+name: Deploy
+
+# Builds images, pushes them to ECR and rolls out ECS services.
+# Authenticates to AWS with GitHub OIDC. No static AWS keys are stored.
+# Required repository variables: AWS_REGION, AWS_DEPLOY_ROLE_ARN (output of infra/terraform/bootstrap).
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, prod]
+        default: dev
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    env:
+      DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - { name: web, dockerfile: apps/web/Dockerfile }
+          - { name: admin, dockerfile: apps/admin/Dockerfile }
+          - { name: mcp, dockerfile: apps/mcp-server/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          IMAGE="$REGISTRY/agilesaas/${{ matrix.app.name }}:${GITHUB_SHA}"
+          docker build -f "${{ matrix.app.dockerfile }}" -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Roll out ECS service
+        run: |
+          FAMILY="${DEPLOY_ENV}-${{ matrix.app.name }}"
+          CLUSTER="agilesaas-${DEPLOY_ENV}"
+          SERVICE="${{ matrix.app.name }}"
+          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > td.json
+          jq --arg image "$IMAGE" '
+            .containerDefinitions[0].image = $image
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+          ' td.json > td-new.json
+          NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://td-new.json --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --task-definition "$NEW_ARN" > /dev/null
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"

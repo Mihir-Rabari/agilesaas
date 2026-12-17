@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "new-saas": "node tools/create-saas/src/cli.mjs",
     "db:generate": "pnpm --filter @agilesaas/db db:generate",
     "db:migrate": "pnpm --filter @agilesaas/db db:migrate"
   },
