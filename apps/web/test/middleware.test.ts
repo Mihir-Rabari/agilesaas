@@ -54,11 +54,18 @@ describe("web middleware", () => {
 });
 
 describe("web middleware rate limit without X-Forwarded-For", () => {
-  it("does not put different clients in one shared bucket", async () => {
+  it("fails closed: varying User-Agent does not mint new buckets", async () => {
     const call = (ua: string) =>
       middleware(req("/api/other", { headers: { "user-agent": ua } })).then((r) => r.status);
-    for (let i = 0; i < 120; i++) await call("flood-client");
-    expect(await call("flood-client")).toBe(429);
-    expect(await call("other-client")).not.toBe(429);
+    for (let i = 0; i < 120; i++) await call(`rotating-${i}`);
+    expect(await call("brand-new-client")).toBe(429);
+  });
+
+  it("still separates clients that have a forwarded address", async () => {
+    const call = (ip: string) =>
+      middleware(req("/api/other", { headers: { "x-forwarded-for": ip } })).then((r) => r.status);
+    for (let i = 0; i < 121; i++) await call("203.0.113.9");
+    expect(await call("203.0.113.9")).toBe(429);
+    expect(await call("203.0.113.10")).not.toBe(429);
   });
 });

@@ -68,14 +68,13 @@ describe("rateLimitIdentity", () => {
   it("prefers the client ip", () => {
     expect(rateLimitIdentity("1.2.3.4", h("a"))).toBe("ip:1.2.3.4");
   });
-  it("does not share one bucket when there is no ip", () => {
+  it("fails closed to one shared bucket when there is no ip, whatever the headers say", () => {
     const a = rateLimitIdentity(undefined, h("curl/8"));
     const b = rateLimitIdentity(undefined, h("Mozilla/5.0"));
-    expect(a).not.toBe(b);
-    expect(a).not.toBe("unknown");
-    expect(rateLimitIdentity(undefined, h("curl/8"))).toBe(a);
+    expect(a).toBe("anon:shared");
+    expect(b).toBe(a);
   });
-  it("prefers the socket address over header hashing", () => {
+  it("prefers the socket address when there is one", () => {
     expect(rateLimitIdentity(undefined, h("a"), "10.0.0.9")).toBe("sock:10.0.0.9");
   });
 });

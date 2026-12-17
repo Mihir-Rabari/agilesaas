@@ -68,4 +68,13 @@ describe("createAuth", () => {
     expect(auth.options.advanced?.cookiePrefix).toBe("agilesaas-admin");
     expect(auth.options.emailAndPassword?.disableSignUp).toBe(true);
   });
+
+  it("keeps the session cookie cache disabled (GHSA-xg6x-h9c9-2m83 ignore depends on it)", () => {
+    const config = defineAuthConfig(
+      { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+      { mfa: true },
+    );
+    const auth = createAuth(config, {} as Database);
+    expect(auth.options.session?.cookieCache?.enabled).toBe(false);
+  });
 });

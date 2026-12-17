@@ -3,9 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { SignOutButton } from "@/components/sign-out-button";
-import { getAdminEnv } from "@/lib/env";
-import { decideAccess } from "@/lib/guard";
-import { getAuth } from "@/lib/server";
+import { decideFreshAccess, getAuth } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +24,7 @@ const nav = [
 export default async function ConsoleLayout({ children }: { children: ReactNode }) {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
-  const user = session.user as typeof session.user & { twoFactorEnabled?: boolean | null };
-  const decision = decideAccess(user, getAdminEnv().policy);
+  const decision = await decideFreshAccess(session.user);
   if (decision === "forbidden") redirect("/access-denied");
   if (decision === "mfa_required") redirect("/mfa-required");
   return (

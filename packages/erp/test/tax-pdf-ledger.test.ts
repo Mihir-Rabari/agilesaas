@@ -124,4 +124,64 @@ describe("ledger", () => {
     expect(tb.every((r) => r.balance === 0)).toBe(true);
     expect(await ledger.isBalanced(t.orgId)).toBe(true);
   });
+
+  it("rejects a second reversal of the same entry, even when two race", async () => {
+    const [first] = await t.db.query.ledgerEntries.findMany({
+      where: (e, { isNull }) => isNull(e.reversalOf),
+      limit: 1,
+    });
+    await expect(ledger.reverse(t.orgId, first!.id)).rejects.toThrow(/already reversed/);
+    const before = await t.db.query.ledgerEntries.findMany();
+
+    const fresh = await ledger.post(t.orgId, {
+      memo: "race",
+      lines: [
+        { account: "1000", debit: 50 },
+        { account: "4000", credit: 50 },
+      ],
+    });
+    const results = await Promise.allSettled([
+      ledger.reverse(t.orgId, fresh.id),
+      ledger.reverse(t.orgId, fresh.id),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await t.db.query.ledgerEntries.findMany()).length).toBe(before.length + 2);
+  });
+
+  it("keeps currencies apart in the trial balance and balance check", async () => {
+    await ledger.post(t.orgId, {
+      memo: "USD sale",
+      currency: "USD",
+      lines: [
+        { account: "1000", debit: 700 },
+        { account: "4000", credit: 700 },
+      ],
+    });
+    const inr = await ledger.trialBalance(t.orgId, "INR");
+    const usd = await ledger.trialBalance(t.orgId, "USD");
+    expect(inr.find((r) => r.code === "1000")?.debit).not.toBe(700);
+    expect(usd.find((r) => r.code === "1000")?.balance).toBe(700);
+    expect(await ledger.isBalanced(t.orgId)).toBe(true);
+  });
+
+  it("refuses unbalanced lines inserted with direct SQL", async () => {
+    await expect(
+      t.client.exec(`
+        insert into ledger_entries (id, organization_id, memo) values ('bad1', '${t.orgId}', 'x');
+        insert into ledger_lines (id, entry_id, account_id, debit, credit)
+          select 'bl1', 'bad1', id, 10, 0 from ledger_accounts where code = '1000';
+      `),
+    ).rejects.toThrow(/does not balance/);
+  });
+
+  it("is append-only at the database level", async () => {
+    await expect(t.client.exec("update ledger_lines set debit = debit + 1")).rejects.toThrow(
+      /append-only/,
+    );
+    await expect(t.client.exec("update ledger_entries set memo = 'edited'")).rejects.toThrow(
+      /append-only/,
+    );
+    await expect(t.client.exec("delete from ledger_lines")).rejects.toThrow(/append-only/);
+    await expect(t.client.exec("delete from ledger_entries")).rejects.toThrow(/append-only/);
+  });
 });

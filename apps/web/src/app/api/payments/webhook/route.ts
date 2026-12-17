@@ -17,10 +17,10 @@ export async function POST(req: Request): Promise<Response> {
   const event = payments.parseWebhook(raw, req.headers.get("x-razorpay-signature"));
   if (!event) return Response.json({ error: "invalid signature" }, { status: 400 });
 
-  // Razorpay sends a unique id per event. Fall back to a body hash if the header is missing.
-  const eventId =
-    req.headers.get("x-razorpay-event-id")?.trim() ||
-    `sha256:${createHash("sha256").update(raw).digest("hex")}`;
+  // Dedupe on the signed body only. `x-razorpay-event-id` is not covered by the signature, so
+  // a replayed body with a fresh header value must not get a fresh claim. Razorpay re-deliveries
+  // carry identical bodies, so legitimate retries still collapse into one event.
+  const eventId = `sha256:${createHash("sha256").update(raw).digest("hex")}`;
 
   let duplicate: boolean;
   try {

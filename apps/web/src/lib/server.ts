@@ -7,7 +7,11 @@ import { AuditLogger } from "@agilesaas/security";
 import { createRateLimiter } from "@agilesaas/security/redis";
 import { rateLimitHeaders, type RateLimiter } from "@agilesaas/security/rate-limit";
 import { rateLimitIdentity } from "@agilesaas/security/identity";
-import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
+import {
+  clientIpFromForwarded,
+  trustedHopsFromEnv,
+  warnShortForwardedChain,
+} from "@agilesaas/security/client-ip";
 
 /**
  * Lazily created server singletons. Nothing here runs at import time, so `next build`
@@ -45,10 +49,10 @@ export function getAudit(): AuditLogger {
 }
 
 export function clientIp(req: Request): string | undefined {
-  return clientIpFromForwarded(
-    req.headers.get("x-forwarded-for"),
-    trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
-  );
+  const header = req.headers.get("x-forwarded-for");
+  const hops = trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS);
+  warnShortForwardedChain(header, hops);
+  return clientIpFromForwarded(header, hops);
 }
 
 const limiters = new Map<string, RateLimiter>();

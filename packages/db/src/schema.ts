@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -367,10 +368,15 @@ export const ledgerEntries = pgTable(
     currency: text("currency").notNull().default("INR"),
     /** Optional link to a source document such as an invoice id. */
     reference: text("reference"),
+    /** Set on a reversal entry. Unique, so an entry can be reversed at most once. */
+    reversalOf: text("reversal_of").references((): AnyPgColumn => ledgerEntries.id),
     postedAt: timestamp("posted_at").notNull().defaultNow(),
     createdAt: createdAt(),
   },
-  (t) => [index("ledger_entries_org_idx").on(t.organizationId, t.postedAt)],
+  (t) => [
+    index("ledger_entries_org_idx").on(t.organizationId, t.postedAt),
+    uniqueIndex("ledger_entries_reversal_of_idx").on(t.reversalOf),
+  ],
 );
 
 /** Amounts are integer minor units (paise/cents). Exactly one of debit and credit is positive. */

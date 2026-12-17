@@ -12,6 +12,7 @@ import {
   rateLimitHeaders,
   rateLimitIdentity,
   trustedHopsFromEnv,
+  warnShortForwardedChain,
   type RateLimiter,
 } from "@agilesaas/security";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -133,8 +134,10 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
         return;
       }
 
+      const forwarded = headerString(req.headers["x-forwarded-for"]);
+      warnShortForwardedChain(forwarded, hops);
       const ipKey = rateLimitIdentity(
-        clientIpFromForwarded(headerString(req.headers["x-forwarded-for"]), hops),
+        clientIpFromForwarded(forwarded, hops),
         { get: (n) => headerString(req.headers[n.toLowerCase()]) ?? null },
         req.socket.remoteAddress,
       );

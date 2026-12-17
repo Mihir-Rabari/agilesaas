@@ -15,7 +15,8 @@
     "new-saas": "node tools/create-saas/src/cli.mjs",
     "db:generate": "pnpm --filter @agilesaas/db db:generate",
     "db:migrate": "pnpm --filter @agilesaas/db db:migrate",
-    "bootstrap-admin": "pnpm --filter @agilesaas/db bootstrap-admin"
+    "bootstrap-admin": "pnpm --filter @agilesaas/db bootstrap-admin",
+    "audit:policy": "node tools/audit-policy/src/check.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

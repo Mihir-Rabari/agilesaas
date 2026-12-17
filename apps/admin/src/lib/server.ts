@@ -5,7 +5,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ADMIN_COOKIE_PREFIX } from "./cookies";
 import { getAdminEnv } from "./env";
-import { decideAccess } from "./guard";
+import { decideAccess, type AccessDecision } from "./guard";
+import { loadFreshAdminUser } from "./fresh-user";
 import { clientIpFrom } from "./ip";
 
 let dbHandle: DbHandle | undefined;
@@ -45,6 +46,15 @@ export function getAudit(): AuditLogger {
   return audit;
 }
 
+/** Access decision from the database state of the user, not the session payload. */
+export async function decideFreshAccess(
+  sessionUser: { id: string; email: string },
+  overrides: { requireMfa?: boolean } = {},
+): Promise<AccessDecision> {
+  const fresh = await loadFreshAdminUser(getDb().db, sessionUser);
+  return decideAccess(fresh, { ...getAdminEnv().policy, ...overrides });
+}
+
 /**
  * Guard for every console page. Redirects anonymous users to sign-in, denies non-admins,
  * enforces MFA when configured, and records the access in the audit log.
@@ -53,8 +63,8 @@ export async function requireAdmin(page: string) {
   const h = await headers();
   const session = await getAuth().api.getSession({ headers: h });
   if (!session) redirect("/sign-in");
-  const user = session.user as typeof session.user & { twoFactorEnabled?: boolean | null };
-  const decision = decideAccess(user, getAdminEnv().policy);
+  const user = session.user;
+  const decision = await decideFreshAccess(user);
   const ip = clientIpFrom(h);
   if (decision !== "ok") {
     await getAudit().log({

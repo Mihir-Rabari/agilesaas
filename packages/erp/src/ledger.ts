@@ -65,72 +65,100 @@ export class LedgerService {
 
   /** Post a balanced entry atomically. */
   async post(orgId: string, input: PostingInput) {
+    return this.db.transaction((tx) => this.postIn(tx as unknown as AnyDatabase, orgId, input));
+  }
+
+  private async postIn(tx: AnyDatabase, orgId: string, input: PostingInput, reversalOf?: string) {
     const data = postingInput.parse(input);
     assertBalanced(data.lines);
-    return this.db.transaction(async (tx) => {
-      const codes = [...new Set(data.lines.map((l) => l.account))];
-      const accounts = await tx
-        .select()
-        .from(ledgerAccounts)
-        .where(and(eq(ledgerAccounts.organizationId, orgId), inArray(ledgerAccounts.code, codes)));
-      const byCode = new Map(accounts.map((a) => [a.code, a.id]));
-      for (const c of codes) if (!byCode.has(c)) throw new Error(`Unknown account ${c}`);
-      const [entry] = await tx
-        .insert(ledgerEntries)
-        .values({
-          organizationId: orgId,
-          memo: data.memo,
-          currency: data.currency,
-          reference: data.reference,
-        })
-        .returning();
-      await tx.insert(ledgerLines).values(
-        data.lines.map((l) => ({
-          entryId: entry!.id,
-          accountId: byCode.get(l.account)!,
-          debit: l.debit,
-          credit: l.credit,
-        })),
-      );
-      return entry!;
-    });
-  }
-
-  /** Reverse an entry by posting the opposite sides. */
-  async reverse(orgId: string, entryId: string) {
-    const [entry] = await this.db
+    const codes = [...new Set(data.lines.map((l) => l.account))];
+    const accounts = await tx
       .select()
-      .from(ledgerEntries)
-      .where(and(eq(ledgerEntries.organizationId, orgId), eq(ledgerEntries.id, entryId)));
-    if (!entry) throw new Error("Unknown entry");
-    const lines = await this.db
-      .select({
-        code: ledgerAccounts.code,
-        debit: ledgerLines.debit,
-        credit: ledgerLines.credit,
+      .from(ledgerAccounts)
+      .where(and(eq(ledgerAccounts.organizationId, orgId), inArray(ledgerAccounts.code, codes)));
+    const byCode = new Map(accounts.map((a) => [a.code, a.id]));
+    for (const c of codes) if (!byCode.has(c)) throw new Error(`Unknown account ${c}`);
+    const [entry] = await tx
+      .insert(ledgerEntries)
+      .values({
+        organizationId: orgId,
+        memo: data.memo,
+        currency: data.currency,
+        reference: data.reference,
+        reversalOf,
       })
-      .from(ledgerLines)
-      .innerJoin(ledgerAccounts, eq(ledgerLines.accountId, ledgerAccounts.id))
-      .where(eq(ledgerLines.entryId, entryId));
-    return this.post(orgId, {
-      memo: `Reversal of: ${entry.memo}`,
-      currency: entry.currency,
-      reference: entry.id,
-      lines: lines.map((l) => ({ account: l.code, debit: l.credit, credit: l.debit })),
+      .returning();
+    await tx.insert(ledgerLines).values(
+      data.lines.map((l) => ({
+        entryId: entry!.id,
+        accountId: byCode.get(l.account)!,
+        debit: l.debit,
+        credit: l.credit,
+      })),
+    );
+    return entry!;
+  }
+
+  /**
+   * Reverse an entry by posting the opposite sides. An entry can be reversed once: a second
+   * call throws. The unique index on `reversal_of` backs this up when two calls race.
+   */
+  async reverse(orgId: string, entryId: string) {
+    return this.db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as AnyDatabase;
+      const [entry] = await tx
+        .select()
+        .from(ledgerEntries)
+        .where(and(eq(ledgerEntries.organizationId, orgId), eq(ledgerEntries.id, entryId)));
+      if (!entry) throw new Error("Unknown entry");
+      const [already] = await tx
+        .select({ id: ledgerEntries.id })
+        .from(ledgerEntries)
+        .where(eq(ledgerEntries.reversalOf, entryId));
+      if (already) throw new Error("Entry is already reversed");
+      const lines = await tx
+        .select({
+          code: ledgerAccounts.code,
+          debit: ledgerLines.debit,
+          credit: ledgerLines.credit,
+        })
+        .from(ledgerLines)
+        .innerJoin(ledgerAccounts, eq(ledgerLines.accountId, ledgerAccounts.id))
+        .where(eq(ledgerLines.entryId, entryId));
+      try {
+        return await this.postIn(
+          tx,
+          orgId,
+          {
+            memo: `Reversal of: ${entry.memo}`,
+            currency: entry.currency,
+            reference: entry.id,
+            lines: lines.map((l) => ({ account: l.code, debit: l.credit, credit: l.debit })),
+          },
+          entry.id,
+        );
+      } catch (err) {
+        if (JSON.stringify(err, Object.getOwnPropertyNames(err)).includes("reversal_of_idx")) {
+          throw new Error("Entry is already reversed");
+        }
+        throw err;
+      }
     });
   }
 
-  async trialBalance(orgId: string): Promise<TrialBalanceRow[]> {
+  /** Balances for one currency (default INR). Amounts in different currencies never mix. */
+  async trialBalance(orgId: string, currency = "INR"): Promise<TrialBalanceRow[]> {
     const rows = await this.db
       .select({
         code: ledgerAccounts.code,
         name: ledgerAccounts.name,
         type: ledgerAccounts.type,
-        debit: sql<number>`coalesce(sum(${ledgerLines.debit}), 0)::float8`,
-        credit: sql<number>`coalesce(sum(${ledgerLines.credit}), 0)::float8`,
+        debit: sql<number>`coalesce(sum(${ledgerLines.debit}) filter (where ${ledgerEntries.currency} = ${currency}), 0)::float8`,
+        credit: sql<number>`coalesce(sum(${ledgerLines.credit}) filter (where ${ledgerEntries.currency} = ${currency}), 0)::float8`,
       })
       .from(ledgerAccounts)
       .leftJoin(ledgerLines, eq(ledgerLines.accountId, ledgerAccounts.id))
+      .leftJoin(ledgerEntries, eq(ledgerEntries.id, ledgerLines.entryId))
       .where(eq(ledgerAccounts.organizationId, orgId))
       .groupBy(ledgerAccounts.id)
       .orderBy(ledgerAccounts.code);
@@ -145,9 +173,18 @@ export class LedgerService {
     });
   }
 
-  /** True when total debits equal total credits across the organization. */
+  /** True when debits equal credits within every currency the organization has posted in. */
   async isBalanced(orgId: string): Promise<boolean> {
-    const rows = await this.trialBalance(orgId);
-    return rows.reduce((s, r) => s + r.debit, 0) === rows.reduce((s, r) => s + r.credit, 0);
+    const rows = await this.db
+      .select({
+        currency: ledgerEntries.currency,
+        debit: sql<number>`coalesce(sum(${ledgerLines.debit}), 0)::float8`,
+        credit: sql<number>`coalesce(sum(${ledgerLines.credit}), 0)::float8`,
+      })
+      .from(ledgerEntries)
+      .innerJoin(ledgerLines, eq(ledgerLines.entryId, ledgerEntries.id))
+      .where(eq(ledgerEntries.organizationId, orgId))
+      .groupBy(ledgerEntries.currency);
+    return rows.every((r) => r.debit === r.credit);
   }
 }

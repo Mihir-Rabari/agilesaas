@@ -72,4 +72,37 @@ describe("POST /api/payments/webhook", () => {
     expect(subs).toHaveLength(1);
     expect(subs[0]?.status).toBe("active");
   });
+
+  it("ignores a replay that carries a different event id header", async () => {
+    const sig = signRazorpayWebhookForTest(body, SECRET);
+    await post(body, sig, "evt_1");
+    const replay = await post(body, sig, "evt_forged");
+    expect(await replay.json()).toMatchObject({ received: true, duplicate: true });
+    expect(await t.db.select().from(payments)).toHaveLength(1);
+  });
+
+  it("does not reactivate a halted subscription when a charged body is replayed", async () => {
+    const sub = (event: string, periodEnd: number) =>
+      JSON.stringify({
+        event,
+        payload: {
+          subscription: {
+            entity: {
+              id: "sub_1",
+              plan_id: "plan_x",
+              current_end: periodEnd,
+              notes: { userId: "u1", planId: "pro" },
+            },
+          },
+        },
+      });
+    const send = async (raw: string, id: string) =>
+      post(raw, signRazorpayWebhookForTest(raw, SECRET), id);
+    const charged = sub("subscription.charged", 1_700_000_000);
+    await send(charged, "e1");
+    await send(sub("subscription.halted", 1_700_000_000), "e2");
+    await send(charged, "forged");
+    const [row] = await t.db.select().from(subscriptions);
+    expect(row?.status).toBe("halted");
+  });
 });
