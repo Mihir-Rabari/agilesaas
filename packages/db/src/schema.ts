@@ -214,6 +214,42 @@ export const subscriptions = pgTable(
   (t) => [index("subscriptions_org_idx").on(t.organizationId)],
 );
 
+/** One row per Razorpay order. Updated by the verify route and by webhooks. */
+export const payments = pgTable(
+  "payments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    provider: text("provider").notNull().default("razorpay"),
+    providerOrderId: text("provider_order_id"),
+    providerPaymentId: text("provider_payment_id"),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
+    planId: text("plan_id"),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    status: text("status").notNull().default("created"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payments_provider_order_idx").on(t.provider, t.providerOrderId),
+    uniqueIndex("payments_provider_payment_idx").on(t.provider, t.providerPaymentId),
+    index("payments_org_idx").on(t.organizationId),
+  ],
+);
+
+/** Processed webhook event ids. The primary key makes replays a no-op. */
+export const webhookEvents = pgTable("webhook_events", {
+  id: text("id").primaryKey(),
+  provider: text("provider").notNull(),
+  type: text("type").notNull(),
+  processedAt: timestamp("processed_at").notNull().defaultNow(),
+});
+
 export const crmContacts = pgTable(
   "crm_contacts",
   {

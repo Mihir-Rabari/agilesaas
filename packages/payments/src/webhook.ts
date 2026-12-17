@@ -36,12 +36,39 @@ export function signRazorpayPayment(firstId: string, secondId: string, keySecret
   return hmacHex(`${firstId}|${secondId}`, keySecret, "sha256");
 }
 
+interface RazorpayEntityNotes {
+  [key: string]: unknown;
+}
+
 interface RazorpayWebhookBody {
   event?: string;
   payload?: {
-    payment?: { entity?: { id?: string; order_id?: string } };
-    subscription?: { entity?: { id?: string } };
+    payment?: {
+      entity?: {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+        currency?: string;
+        notes?: RazorpayEntityNotes | unknown[];
+      };
+    };
+    subscription?: {
+      entity?: {
+        id?: string;
+        plan_id?: string;
+        current_end?: number | null;
+        notes?: RazorpayEntityNotes | unknown[];
+      };
+    };
   };
+}
+
+/** Razorpay sends `[]` when there are no notes. Keep string values only. */
+function stringNotes(notes: unknown): Record<string, string> | undefined {
+  if (!notes || typeof notes !== "object" || Array.isArray(notes)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(notes)) if (typeof v === "string") out[k] = v;
+  return out;
 }
 
 export function parseRazorpayEvent(rawBody: string): PaymentEvent | null {
@@ -52,12 +79,20 @@ export function parseRazorpayEvent(rawBody: string): PaymentEvent | null {
     return null;
   }
   if (!body || typeof body.event !== "string") return null;
+  const payment = body.payload?.payment?.entity;
+  const subscription = body.payload?.subscription?.entity;
+  const periodEnd = subscription?.current_end;
   return {
     type: KNOWN[body.event] ?? "unknown",
     rawType: body.event,
-    paymentId: body.payload?.payment?.entity?.id,
-    orderId: body.payload?.payment?.entity?.order_id,
-    subscriptionId: body.payload?.subscription?.entity?.id,
+    paymentId: payment?.id,
+    orderId: payment?.order_id,
+    subscriptionId: subscription?.id,
+    providerPlanId: subscription?.plan_id,
+    amountMinor: typeof payment?.amount === "number" ? payment.amount : undefined,
+    currency: payment?.currency,
+    notes: stringNotes(subscription?.notes) ?? stringNotes(payment?.notes),
+    currentPeriodEnd: typeof periodEnd === "number" ? new Date(periodEnd * 1000) : undefined,
     raw: body,
   };
 }

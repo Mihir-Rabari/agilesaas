@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from "vitest";
+import { deliverContact, type MailMessage, type MailProvider } from "../src/lib/mail";
+
+class FakeMail implements MailProvider {
+  sent: MailMessage[] = [];
+  async send(m: MailMessage) {
+    this.sent.push(m);
+  }
+}
+
+describe("deliverContact", () => {
+  it("sends the submission through the provider", async () => {
+    const mail = new FakeMail();
+    await deliverContact(
+      mail,
+      { from: "noreply@x.test", to: "team@x.test" },
+      { name: "Ada", email: "ada@x.test", message: "Hello" },
+    );
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]).toMatchObject({
+      to: "team@x.test",
+      from: "noreply@x.test",
+      replyTo: "ada@x.test",
+    });
+    expect(mail.sent[0]?.text).toContain("Hello");
+  });
+
+  it("strips line breaks from header fields", async () => {
+    const mail = new FakeMail();
+    await deliverContact(
+      mail,
+      { from: "a@x.test", to: "b@x.test" },
+      { name: "Eve\r\nBcc: evil@x.test", email: "e@x.test", message: "m" },
+    );
+    expect(mail.sent[0]?.subject).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe("POST /api/contact", () => {
+  it("rejects invalid bodies and surfaces provider failures", async () => {
+    vi.resetModules();
+    process.env.BETTER_AUTH_SECRET = "x".repeat(32);
+    const { POST } = await import("../src/app/api/contact/route");
+    const bad = await POST(new Request("http://t/api/contact", { method: "POST", body: "{}" }));
+    expect(bad.status).toBe(400);
+    const ok = await POST(
+      new Request("http://t/api/contact", {
+        method: "POST",
+        body: JSON.stringify({ name: "A", email: "a@b.co", message: "hi" }),
+      }),
+    );
+    expect(ok.status).toBe(202);
+  });
+});

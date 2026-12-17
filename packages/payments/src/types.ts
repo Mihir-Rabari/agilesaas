@@ -41,6 +41,14 @@ export interface PaymentEvent {
   paymentId?: string;
   orderId?: string;
   subscriptionId?: string;
+  /** Razorpay plan id, on subscription events. */
+  providerPlanId?: string;
+  amountMinor?: number;
+  currency?: string;
+  /** Notes set when the order or subscription was created (userId, planId). */
+  notes?: Record<string, string>;
+  /** End of the current billing period, on subscription events. */
+  currentPeriodEnd?: Date;
   raw: unknown;
 }
 

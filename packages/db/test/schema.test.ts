@@ -18,6 +18,8 @@ describe("schema", () => {
       "crm_contacts",
       "crm_deals",
       "audit_log",
+      "payments",
+      "webhook_events",
     ]) {
       expect(names).toContain(n);
     }

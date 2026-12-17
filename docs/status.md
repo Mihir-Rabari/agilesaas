@@ -39,12 +39,12 @@ IMPLEMENTED means the code exists and has automated tests. SCAFFOLD means the co
 
 ## Known scaffolds inside implemented modules
 
-- **Contact form.** `/api/contact` validates the request but does not send it anywhere.
-- **Razorpay webhook.** `/api/payments/webhook` verifies the signature and writes an audit entry. It does not update the `subscriptions` table.
+- **Contact form (fixed).** `/api/contact` sends through a `MailProvider` chosen by `MAIL_PROVIDER` (`console`, `smtp` with `SMTP_URL`, or `ses`). `MAIL_FROM` and `CONTACT_TO_EMAIL` are required for smtp and ses. Tested with a fake provider. SMTP and SES are not exercised against live services.
+- **Razorpay webhook (fixed).** `/api/payments/webhook` verifies the signature, claims the event id in `webhook_events` (replays are no-ops), and updates `payments` and `subscriptions` in one transaction. Cancelled subscriptions are terminal. Tested on PGlite. Live Razorpay delivery is not exercised.
 - **Redis rate limiting.** `RedisRateLimiter` exists and Terraform sets `RATE_LIMIT_STORE=redis`, but no app constructs it. The web middleware uses a per-instance memory limiter, so limits are per replica. The WAF rate rule (2000 requests per 5 minutes per IP) applies across replicas.
 - **Admin identity.** Admin shares the user table with the web app. Access now also requires a verified email (`decideAccess`), and `ADMIN_REQUIRE_MFA` defaults to on in production. Web sign-up still has no verification email flow, so admin accounts must be verified through OAuth or by an operator setting `email_verified`. A dedicated admin role column is not implemented.
 - **Client IP.** `clientIpFromForwarded` uses the right-most `X-Forwarded-For` entry for `TRUSTED_PROXY_HOPS` (default 1, one ALB). Set a higher value if CloudFront sits in front of the ALB.
-- **Payments fulfilment (not fixed).** `/api/payments/verify` checks only the signature. Orders are not persisted per user, and webhook events are not deduplicated. This needs a schema and migration and belongs with the billing feature.
+- **Payments fulfilment (fixed).** `/api/payments/order` records each order in `payments`, and `/api/payments/verify` marks it verified for the owning user. Capture and subscription state come from webhooks only. A one-time capture activates a subscription for the user's first organization, so users without an organization get a payment record but no subscription.
 - **Chat rate limit (not fixed).** The web middleware runs on the edge runtime, which cannot use `RedisRateLimiter`, and there is no per-user chat limit. The WAF rate rule is the cross-replica backstop. Move the limit into the chat route handler with Redis when billing lands.
 - **MCP server (not fixed).** No per-token throttle or `Origin` check on `/mcp`. Calls need a bearer token and the WAF rate rule applies. Add both before exposing it to browser clients.
 - **Deploy gate.** Deploy runs after CI succeeds on main (`workflow_run`). `pnpm audit` stays non-blocking because it currently reports 19 high and 6 critical findings in transitive dependencies. Make it blocking after they are triaged.

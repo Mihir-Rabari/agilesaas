@@ -40,6 +40,11 @@ export const envSchema = z.object({
   RAZORPAY_KEY_SECRET: optionalString,
   RAZORPAY_WEBHOOK_SECRET: optionalString,
 
+  MAIL_PROVIDER: z.enum(["console", "smtp", "ses"]).default("console"),
+  MAIL_FROM: optionalString,
+  CONTACT_TO_EMAIL: optionalString,
+  SMTP_URL: optionalString,
+
   COMPOSIO_API_KEY: optionalString,
 
   AI_PROVIDER: z.enum(["bedrock", "none"]).default("bedrock"),
@@ -77,6 +82,12 @@ export function parseEnv(source: Record<string, string | undefined> = process.en
   const issues: string[] = [];
   if (env.FEATURE_PAYMENTS && !(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET)) {
     issues.push("FEATURE_PAYMENTS requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET");
+  }
+  if (env.MAIL_PROVIDER !== "console" && !(env.MAIL_FROM && env.CONTACT_TO_EMAIL)) {
+    issues.push("MAIL_PROVIDER smtp or ses requires MAIL_FROM and CONTACT_TO_EMAIL");
+  }
+  if (env.MAIL_PROVIDER === "smtp" && !env.SMTP_URL) {
+    issues.push("MAIL_PROVIDER=smtp requires SMTP_URL");
   }
   if (env.RATE_LIMIT_STORE === "redis" && !env.REDIS_URL) {
     issues.push("RATE_LIMIT_STORE=redis requires REDIS_URL");
