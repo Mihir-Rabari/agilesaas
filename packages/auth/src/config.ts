@@ -10,11 +10,13 @@ export interface AuthConfig {
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
-  emailPassword: { enabled: boolean; requireEmailVerification: boolean };
+  emailPassword: { enabled: boolean; requireEmailVerification: boolean; disableSignUp?: boolean };
   socialProviders: { google?: OAuthCredentials; github?: OAuthCredentials };
   organizations: boolean;
   mfa: boolean;
   passkey: boolean;
+  /** Cookie name prefix. Use a distinct value per app that shares a host (for example the admin app). */
+  cookiePrefix?: string;
   /** When set, Better Auth acts as the OAuth provider for MCP clients. */
   mcp: false | { loginPage: string };
 }

@@ -8,3 +8,5 @@ dist
 coverage
 .terraform
 *.tfstate*
+
+next-env.d.ts

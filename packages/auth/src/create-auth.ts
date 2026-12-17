@@ -39,8 +39,10 @@ export function createAuth(config: AuthConfig, db: Database) {
     emailAndPassword: {
       enabled: config.emailPassword.enabled,
       requireEmailVerification: config.emailPassword.requireEmailVerification,
+      disableSignUp: config.emailPassword.disableSignUp ?? false,
     },
     socialProviders: config.socialProviders,
+    ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
     plugins,
   });
 }

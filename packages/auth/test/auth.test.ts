@@ -55,4 +55,17 @@ describe("createAuth", () => {
     expect(typeof auth.api.getMcpSession).toBe("function");
     expect(typeof auth.api.createOrganization).toBe("function");
   });
+
+  it("applies a cookie prefix and can disable sign-up (used by the admin app)", () => {
+    const config = defineAuthConfig(
+      { secret: "x".repeat(32), baseURL: "http://localhost:3001" },
+      {
+        cookiePrefix: "agilesaas-admin",
+        emailPassword: { enabled: true, requireEmailVerification: false, disableSignUp: true },
+      },
+    );
+    const auth = createAuth(config, {} as Database);
+    expect(auth.options.advanced?.cookiePrefix).toBe("agilesaas-admin");
+    expect(auth.options.emailAndPassword?.disableSignUp).toBe(true);
+  });
 });
