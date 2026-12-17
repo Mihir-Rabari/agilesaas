@@ -3,6 +3,7 @@ import { authConfigFromEnv, createAuth } from "@agilesaas/auth";
 import { getEnv } from "@agilesaas/config";
 import { createDb, pingDb } from "@agilesaas/db";
 import { createLogger, initTelemetry } from "@agilesaas/observability";
+import { createRateLimiter } from "@agilesaas/security/redis";
 import { toNodeHandler } from "better-auth/node";
 import { createMcpHttpServer } from "./http";
 
@@ -23,10 +24,17 @@ const authNode = toNodeHandler(auth);
 // Register your product tools here. The same registry can back the AI agent.
 const registry = registerExampleTools(new ToolRegistry());
 
+const MCP_RATE_LIMIT = 120;
 const baseUrl = env.BETTER_AUTH_URL;
 const server = createMcpHttpServer({
   registry,
   baseUrl,
+  allowedOrigins: (env.MCP_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+  rateLimiter: createRateLimiter(env, { limit: MCP_RATE_LIMIT, windowMs: 60_000 }, "mcp"),
+  rateLimit: MCP_RATE_LIMIT,
   healthChecks: { db: () => pingDb(handle) },
   async authenticate(req) {
     const session = await auth.api.getMcpSession({ headers: req.headers });

@@ -4,6 +4,7 @@ import {
   MemoryAuditSink,
   MemoryRateLimiter,
   clientIpFromForwarded,
+  warnShortForwardedChain,
   trustedHopsFromEnv,
   RedisRateLimiter,
   buildCsp,
@@ -121,6 +122,25 @@ describe("clientIpFromForwarded", () => {
     expect(clientIpFromForwarded(null)).toBeUndefined();
     expect(clientIpFromForwarded("1.1.1.1", 2)).toBeUndefined();
     expect(clientIpFromForwarded("1.1.1.1", 0)).toBeUndefined();
+  });
+
+  it("warns once a minute when the header is shorter than the trusted hops", () => {
+    const msgs: string[] = [];
+    const warn = (m: string) => msgs.push(m);
+    const t0 = 1_000_000_000;
+    expect(warnShortForwardedChain("1.1.1.1", 2, warn, t0)).toBe(true);
+    expect(warnShortForwardedChain("1.1.1.1", 2, warn, t0 + 1000)).toBe(false);
+    expect(warnShortForwardedChain("1.1.1.1", 2, warn, t0 + 61_000)).toBe(true);
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0]).toMatch(/TRUSTED_PROXY_HOPS/);
+  });
+
+  it("does not warn for a missing header or a long enough chain", () => {
+    const warn = () => {
+      throw new Error("unexpected");
+    };
+    expect(warnShortForwardedChain(null, 2, warn, 9e12)).toBe(false);
+    expect(warnShortForwardedChain("1.1.1.1, 2.2.2.2", 2, warn, 9e12)).toBe(false);
   });
 
   it("parses TRUSTED_PROXY_HOPS with a default of 1", () => {

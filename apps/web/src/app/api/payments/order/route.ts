@@ -1,7 +1,8 @@
 import { featureFlags, getEnv } from "@agilesaas/config";
+import { recordOrder } from "@agilesaas/db";
 import { z } from "zod";
 import { plans } from "@/lib/marketing";
-import { getAudit, getPayments, getSession, clientIp } from "@/lib/server";
+import { getAudit, getDb, getPayments, getSession, clientIp } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,13 @@ export async function POST(req: Request): Promise<Response> {
     currency: plan.currency,
     receipt: `${plan.id}-${Date.now()}`,
     notes: { userId: session.user.id, planId: plan.id },
+  });
+  await recordOrder(getDb().db, {
+    orderId: order.id,
+    userId: session.user.id,
+    planId: plan.id,
+    amountMinor: order.amountMinor,
+    currency: order.currency,
   });
   await getAudit().log({
     actorId: session.user.id,

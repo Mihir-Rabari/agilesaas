@@ -14,9 +14,21 @@ export interface ComposioOptions {
 }
 
 /**
- * Composio REST client (v3 API). Uses fetch directly so it has no SDK dependency.
- * Endpoint paths follow Composio's public v3 docs. Verify against the current API
- * reference before relying on it in production.
+ * Composio REST client (v3.1 API). Uses fetch directly so it has no SDK dependency.
+ *
+ * Verified against the live API reference on 2026-12-17 (docs only, no live calls were made):
+ * - Base URL and auth header (`x-api-key`): https://docs.composio.dev/reference.md
+ * - Create connect link, `POST /connected_accounts/link`
+ *   (body `auth_config_id`, `user_id`, `callback_url`; response `redirect_url`, `connected_account_id`):
+ *   https://docs.composio.dev/reference/api-reference/connected-accounts/postConnectedAccountsLink.md
+ *   The older `POST /connected_accounts` is deprecated for Composio-managed OAuth, see
+ *   https://docs.composio.dev/reference/api-reference/connected-accounts/postConnectedAccounts.md
+ * - List, `GET /connected_accounts?user_ids=` (response `items[].id|status|toolkit.slug`):
+ *   https://docs.composio.dev/reference/api-reference/connected-accounts/getConnectedAccounts.md
+ * - Execute, `POST /tools/execute/{tool_slug}` (body `user_id`, `arguments`,
+ *   `connected_account_id`; response `successful`, `data`, `error`):
+ *   https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteByToolSlug.md
+ * Still unverified against a live account: real responses, error bodies and rate limits.
  */
 export class ComposioProvider implements IntegrationProvider {
   private baseUrl: string;
@@ -24,7 +36,7 @@ export class ComposioProvider implements IntegrationProvider {
 
   constructor(private opts: ComposioOptions) {
     if (!opts.apiKey) throw new IntegrationError("COMPOSIO_API_KEY is required");
-    this.baseUrl = (opts.baseUrl ?? "https://backend.composio.dev/api/v3").replace(/\/$/, "");
+    this.baseUrl = (opts.baseUrl ?? "https://backend.composio.dev/api/v3.1").replace(/\/$/, "");
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
@@ -48,19 +60,20 @@ export class ComposioProvider implements IntegrationProvider {
     authConfigId: string,
     callbackUrl?: string,
   ): Promise<ConnectResult> {
-    const r = await this.request<{ id?: string; redirect_url?: string; redirect_uri?: string }>(
-      "/connected_accounts",
+    const r = await this.request<{ redirect_url?: string; connected_account_id?: string }>(
+      "/connected_accounts/link",
       {
         method: "POST",
         body: JSON.stringify({
-          auth_config: { id: authConfigId },
-          connection: { user_id: userId, ...(callbackUrl ? { callback_url: callbackUrl } : {}) },
+          auth_config_id: authConfigId,
+          user_id: userId,
+          ...(callbackUrl ? { callback_url: callbackUrl } : {}),
         }),
       },
     );
-    const redirectUrl = r.redirect_url ?? r.redirect_uri;
+    const redirectUrl = r.redirect_url;
     if (!redirectUrl) throw new IntegrationError("Composio did not return a redirect URL");
-    return { redirectUrl, connectionId: r.id };
+    return { redirectUrl, connectionId: r.connected_account_id };
   }
 
   async listConnections(userId: string): Promise<Connection[]> {

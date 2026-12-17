@@ -1,6 +1,9 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
+  bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -214,6 +217,42 @@ export const subscriptions = pgTable(
   (t) => [index("subscriptions_org_idx").on(t.organizationId)],
 );
 
+/** One row per Razorpay order. Updated by the verify route and by webhooks. */
+export const payments = pgTable(
+  "payments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    provider: text("provider").notNull().default("razorpay"),
+    providerOrderId: text("provider_order_id"),
+    providerPaymentId: text("provider_payment_id"),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    organizationId: text("organization_id").references(() => organization.id, {
+      onDelete: "set null",
+    }),
+    planId: text("plan_id"),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    status: text("status").notNull().default("created"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("payments_provider_order_idx").on(t.provider, t.providerOrderId),
+    uniqueIndex("payments_provider_payment_idx").on(t.provider, t.providerPaymentId),
+    index("payments_org_idx").on(t.organizationId),
+  ],
+);
+
+/** Processed webhook event ids. The primary key makes replays a no-op. */
+export const webhookEvents = pgTable("webhook_events", {
+  id: text("id").primaryKey(),
+  provider: text("provider").notNull(),
+  type: text("type").notNull(),
+  processedAt: timestamp("processed_at").notNull().defaultNow(),
+});
+
 export const crmContacts = pgTable(
   "crm_contacts",
   {
@@ -290,6 +329,80 @@ export const erpInventoryItems = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("erp_inventory_org_sku_idx").on(t.organizationId, t.sku)],
+);
+
+export const ledgerAccounts = pgTable(
+  "ledger_accounts",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    /** asset, liability, equity, revenue or expense. Decides the normal balance side. */
+    type: text("type").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("ledger_accounts_org_code_idx").on(t.organizationId, t.code),
+    check(
+      "ledger_accounts_type_check",
+      sql`${t.type} in ('asset', 'liability', 'equity', 'revenue', 'expense')`,
+    ),
+  ],
+);
+
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    memo: text("memo").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    /** Optional link to a source document such as an invoice id. */
+    reference: text("reference"),
+    /** Set on a reversal entry. Unique, so an entry can be reversed at most once. */
+    reversalOf: text("reversal_of").references((): AnyPgColumn => ledgerEntries.id),
+    postedAt: timestamp("posted_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("ledger_entries_org_idx").on(t.organizationId, t.postedAt),
+    uniqueIndex("ledger_entries_reversal_of_idx").on(t.reversalOf),
+  ],
+);
+
+/** Amounts are integer minor units (paise/cents). Exactly one of debit and credit is positive. */
+export const ledgerLines = pgTable(
+  "ledger_lines",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => ledgerEntries.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "restrict" }),
+    debit: bigint("debit", { mode: "number" }).notNull().default(0),
+    credit: bigint("credit", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [
+    index("ledger_lines_entry_idx").on(t.entryId),
+    index("ledger_lines_account_idx").on(t.accountId),
+    check(
+      "ledger_lines_one_side_check",
+      sql`(${t.debit} > 0 and ${t.credit} = 0) or (${t.credit} > 0 and ${t.debit} = 0)`,
+    ),
+  ],
 );
 
 export const auditLog = pgTable(

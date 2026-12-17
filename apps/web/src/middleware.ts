@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MemoryRateLimiter, rateLimitHeaders } from "@agilesaas/security/rate-limit";
+import { rateLimitIdentity } from "@agilesaas/security/identity";
 import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
 import { hasSessionCookie } from "@/lib/cookies";
 import { webSecurityHeaders } from "@/lib/security";
 
 const API_LIMIT = 120;
-// Per-instance limiter. Swap for RedisRateLimiter when running multiple replicas.
+// Edge runtime cannot use Redis, so this coarse limit is per instance. Node route handlers
+// (chat, contact) apply a Redis-backed limit through `rateLimit` in lib/server.ts.
 const limiter = new MemoryRateLimiter({ limit: API_LIMIT, windowMs: 60_000 });
 
 function withHeaders(res: NextResponse, requestId: string): NextResponse {
@@ -26,11 +28,13 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
   }
 
   if (pathname.startsWith("/api/") && pathname !== "/api/health") {
-    const ip =
+    const ip = rateLimitIdentity(
       clientIpFromForwarded(
         req.headers.get("x-forwarded-for"),
         trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
-      ) ?? "unknown";
+      ),
+      req.headers,
+    );
     const result = await limiter.consume(ip);
     if (!result.allowed) {
       const res = NextResponse.json({ error: "rate limited" }, { status: 429 });

@@ -1,5 +1,6 @@
+import { markOrderVerified } from "@agilesaas/db";
 import { z } from "zod";
-import { clientIp, getAudit, getPayments, getSession } from "@/lib/server";
+import { clientIp, getAudit, getDb, getPayments, getSession } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,13 @@ export async function POST(req: Request): Promise<Response> {
     parsed.data.paymentId,
     parsed.data.signature,
   );
+  if (ok) {
+    await markOrderVerified(getDb().db, {
+      orderId: parsed.data.orderId,
+      paymentId: parsed.data.paymentId,
+      userId: session.user.id,
+    });
+  }
   await getAudit().log({
     actorId: session.user.id,
     action: ok ? "payment.verified" : "payment.verification_failed",

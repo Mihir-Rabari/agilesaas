@@ -19,8 +19,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm audit:policy
       - run: pnpm audit --audit-level high
-        continue-on-error: true
 
   secrets-scan:
     runs-on: ubuntu-latest

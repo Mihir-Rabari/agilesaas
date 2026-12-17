@@ -6,7 +6,7 @@ import {
   resolveModel,
 } from "@agilesaas/ai";
 import { featureFlags, getEnv } from "@agilesaas/config";
-import { getSession } from "@/lib/server";
+import { getSession, rateLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -34,6 +34,8 @@ export async function POST(req: Request): Promise<Response> {
   if (!featureFlags(env).ai || env.AI_PROVIDER === "none") {
     return Response.json({ error: "AI is not enabled" }, { status: 503 });
   }
+  const limited = await rateLimit(req, "chat", { limit: 20, windowMs: 60_000 });
+  if (limited) return limited;
   handler ??= build();
   return handler(req);
 }

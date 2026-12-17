@@ -42,6 +42,10 @@ export function createAuth(config: AuthConfig, db: Database) {
       disableSignUp: config.emailPassword.disableSignUp ?? false,
     },
     socialProviders: config.socialProviders,
+    // Keep the session cookie cache off. better-auth < 1.4.9 can treat a session as fully
+    // authenticated before the second factor completes when it is on (GHSA-xg6x-h9c9-2m83).
+    // The audit ignore for that advisory depends on this staying disabled.
+    session: { cookieCache: { enabled: false } },
     ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
     plugins,
   });

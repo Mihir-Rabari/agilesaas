@@ -8,6 +8,34 @@
       "when": 1797509899959,
       "tag": "0000_bumpy_meltdown",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797514610118,
+      "tag": "0001_classy_odin",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797515083444,
+      "tag": "0002_worried_micromax",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797515678941,
+      "tag": "0003_yellow_pandemic",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797515680986,
+      "tag": "0004_ledger_integrity_triggers",
+      "breakpoints": true
     }
   ]
 }
