@@ -29,6 +29,8 @@ export function getAuth(): Auth {
         emailPassword: { enabled: true, requireEmailVerification: true, disableSignUp: true },
         socialProviders: {},
         organizations: false,
+        // Always load the twoFactor plugin so admins can enroll; ADMIN_REQUIRE_MFA controls enforcement.
+        mfa: true,
         passkey: false,
         mcp: false,
       }),

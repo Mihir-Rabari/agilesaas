@@ -1,0 +1,153 @@
+import { schema, type AnyDatabase } from "@agilesaas/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+
+const { ledgerAccounts, ledgerEntries, ledgerLines } = schema;
+
+export const ACCOUNT_TYPES = ["asset", "liability", "equity", "revenue", "expense"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+const minor = z.number().int().nonnegative();
+
+export const postingInput = z.object({
+  memo: z.string().min(1).max(500),
+  currency: z.string().length(3).default("INR"),
+  reference: z.string().max(200).optional(),
+  lines: z
+    .array(
+      z.object({
+        /** Account code, unique per organization. */
+        account: z.string().min(1),
+        debit: minor.default(0),
+        credit: minor.default(0),
+      }),
+    )
+    .min(2),
+});
+export type PostingInput = z.input<typeof postingInput>;
+
+/** Throws unless debits equal credits and each line has exactly one positive side. */
+export function assertBalanced(lines: { debit: number; credit: number }[]): void {
+  let debit = 0;
+  let credit = 0;
+  for (const l of lines) {
+    if (l.debit > 0 === l.credit > 0) {
+      throw new Error("Each line needs exactly one of debit or credit above zero");
+    }
+    debit += l.debit;
+    credit += l.credit;
+  }
+  if (debit !== credit) throw new Error(`Entry does not balance: debit ${debit}, credit ${credit}`);
+}
+
+export interface TrialBalanceRow {
+  code: string;
+  name: string;
+  type: AccountType;
+  debit: number;
+  credit: number;
+  /** Signed by normal side: positive for the account's usual direction. */
+  balance: number;
+}
+
+/** Append-only double-entry ledger. Entries are never edited, reverse them instead. */
+export class LedgerService {
+  constructor(private db: AnyDatabase) {}
+
+  async createAccount(orgId: string, code: string, name: string, type: AccountType) {
+    if (!ACCOUNT_TYPES.includes(type)) throw new Error(`Unknown account type ${type}`);
+    const [row] = await this.db
+      .insert(ledgerAccounts)
+      .values({ organizationId: orgId, code, name, type })
+      .returning();
+    return row!;
+  }
+
+  /** Post a balanced entry atomically. */
+  async post(orgId: string, input: PostingInput) {
+    const data = postingInput.parse(input);
+    assertBalanced(data.lines);
+    return this.db.transaction(async (tx) => {
+      const codes = [...new Set(data.lines.map((l) => l.account))];
+      const accounts = await tx
+        .select()
+        .from(ledgerAccounts)
+        .where(and(eq(ledgerAccounts.organizationId, orgId), inArray(ledgerAccounts.code, codes)));
+      const byCode = new Map(accounts.map((a) => [a.code, a.id]));
+      for (const c of codes) if (!byCode.has(c)) throw new Error(`Unknown account ${c}`);
+      const [entry] = await tx
+        .insert(ledgerEntries)
+        .values({
+          organizationId: orgId,
+          memo: data.memo,
+          currency: data.currency,
+          reference: data.reference,
+        })
+        .returning();
+      await tx.insert(ledgerLines).values(
+        data.lines.map((l) => ({
+          entryId: entry!.id,
+          accountId: byCode.get(l.account)!,
+          debit: l.debit,
+          credit: l.credit,
+        })),
+      );
+      return entry!;
+    });
+  }
+
+  /** Reverse an entry by posting the opposite sides. */
+  async reverse(orgId: string, entryId: string) {
+    const [entry] = await this.db
+      .select()
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.organizationId, orgId), eq(ledgerEntries.id, entryId)));
+    if (!entry) throw new Error("Unknown entry");
+    const lines = await this.db
+      .select({
+        code: ledgerAccounts.code,
+        debit: ledgerLines.debit,
+        credit: ledgerLines.credit,
+      })
+      .from(ledgerLines)
+      .innerJoin(ledgerAccounts, eq(ledgerLines.accountId, ledgerAccounts.id))
+      .where(eq(ledgerLines.entryId, entryId));
+    return this.post(orgId, {
+      memo: `Reversal of: ${entry.memo}`,
+      currency: entry.currency,
+      reference: entry.id,
+      lines: lines.map((l) => ({ account: l.code, debit: l.credit, credit: l.debit })),
+    });
+  }
+
+  async trialBalance(orgId: string): Promise<TrialBalanceRow[]> {
+    const rows = await this.db
+      .select({
+        code: ledgerAccounts.code,
+        name: ledgerAccounts.name,
+        type: ledgerAccounts.type,
+        debit: sql<number>`coalesce(sum(${ledgerLines.debit}), 0)::float8`,
+        credit: sql<number>`coalesce(sum(${ledgerLines.credit}), 0)::float8`,
+      })
+      .from(ledgerAccounts)
+      .leftJoin(ledgerLines, eq(ledgerLines.accountId, ledgerAccounts.id))
+      .where(eq(ledgerAccounts.organizationId, orgId))
+      .groupBy(ledgerAccounts.id)
+      .orderBy(ledgerAccounts.code);
+    return rows.map((r) => {
+      const type = r.type as AccountType;
+      const debitNormal = type === "asset" || type === "expense";
+      return {
+        ...r,
+        type,
+        balance: debitNormal ? r.debit - r.credit : r.credit - r.debit,
+      };
+    });
+  }
+
+  /** True when total debits equal total credits across the organization. */
+  async isBalanced(orgId: string): Promise<boolean> {
+    const rows = await this.trialBalance(orgId);
+    return rows.reduce((s, r) => s + r.debit, 0) === rows.reduce((s, r) => s + r.credit, 0);
+  }
+}

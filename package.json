@@ -14,7 +14,8 @@
     "format:check": "prettier --check .",
     "new-saas": "node tools/create-saas/src/cli.mjs",
     "db:generate": "pnpm --filter @agilesaas/db db:generate",
-    "db:migrate": "pnpm --filter @agilesaas/db db:migrate"
+    "db:migrate": "pnpm --filter @agilesaas/db db:migrate",
+    "bootstrap-admin": "pnpm --filter @agilesaas/db bootstrap-admin"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

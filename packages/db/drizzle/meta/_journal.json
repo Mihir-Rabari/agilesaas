@@ -15,6 +15,13 @@
       "when": 1797514610118,
       "tag": "0001_classy_odin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797515083444,
+      "tag": "0002_worried_micromax",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,8 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -326,6 +328,75 @@ export const erpInventoryItems = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("erp_inventory_org_sku_idx").on(t.organizationId, t.sku)],
+);
+
+export const ledgerAccounts = pgTable(
+  "ledger_accounts",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    /** asset, liability, equity, revenue or expense. Decides the normal balance side. */
+    type: text("type").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("ledger_accounts_org_code_idx").on(t.organizationId, t.code),
+    check(
+      "ledger_accounts_type_check",
+      sql`${t.type} in ('asset', 'liability', 'equity', 'revenue', 'expense')`,
+    ),
+  ],
+);
+
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    memo: text("memo").notNull(),
+    currency: text("currency").notNull().default("INR"),
+    /** Optional link to a source document such as an invoice id. */
+    reference: text("reference"),
+    postedAt: timestamp("posted_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ledger_entries_org_idx").on(t.organizationId, t.postedAt)],
+);
+
+/** Amounts are integer minor units (paise/cents). Exactly one of debit and credit is positive. */
+export const ledgerLines = pgTable(
+  "ledger_lines",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => ledgerEntries.id, { onDelete: "cascade" }),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => ledgerAccounts.id, { onDelete: "restrict" }),
+    debit: bigint("debit", { mode: "number" }).notNull().default(0),
+    credit: bigint("credit", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [
+    index("ledger_lines_entry_idx").on(t.entryId),
+    index("ledger_lines_account_idx").on(t.accountId),
+    check(
+      "ledger_lines_one_side_check",
+      sql`(${t.debit} > 0 and ${t.credit} = 0) or (${t.credit} > 0 and ${t.debit} = 0)`,
+    ),
+  ],
 );
 
 export const auditLog = pgTable(
