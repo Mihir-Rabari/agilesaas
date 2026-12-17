@@ -21,6 +21,6 @@
     "ioredis": "^5.11.1"
   },
   "devDependencies": {
-    "vitest": "^2.1.9"
+    "vitest": "^4.1.12"
   }
 }

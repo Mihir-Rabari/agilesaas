@@ -21,26 +21,28 @@ docs/            Architecture, decisions, security, monitoring, new-product guid
 
 ## Modules
 
-| Module                 | Status                | Notes                                                                         |
-| ---------------------- | --------------------- | ----------------------------------------------------------------------------- |
-| packages/config        | IMPLEMENTED           | zod env validation and feature flags                                          |
-| packages/security      | IMPLEMENTED           | headers and CSP, rate limiter (memory, Redis), sanitizing, HMAC, audit        |
-| packages/db            | IMPLEMENTED           | Drizzle schema, migration, in-memory PGlite for tests                         |
-| packages/auth          | IMPLEMENTED           | Better Auth factory: email, social, orgs, MFA and passkey toggles, MCP OAuth  |
-| packages/ai            | IMPLEMENTED           | Tool registry, agent kit, chat route helper. Bedrock not run live             |
-| packages/payments      | IMPLEMENTED           | Razorpay orders and signature verification. Subscriptions not synced          |
-| packages/crm           | IMPLEMENTED           | Contacts and deals on Postgres                                                |
-| packages/erp           | IMPLEMENTED (minimal) | Invoices and inventory records. No tax, PDF or ledger                         |
-| packages/ui            | IMPLEMENTED           | shadcn/ui components with CSS-variable theme                                  |
-| packages/integrations  | SCAFFOLD              | Composio client written from public docs, unverified live                     |
-| packages/analytics     | SCAFFOLD              | Thin PostHog wrappers                                                         |
-| packages/observability | SCAFFOLD              | pino, OpenTelemetry init, health checks. Thin wrappers                        |
-| apps/web               | IMPLEMENTED           | Contact form does not deliver. Razorpay webhook does not update subscriptions |
-| apps/admin             | IMPLEMENTED           | No MFA enrollment screen yet                                                  |
-| apps/mcp-server        | IMPLEMENTED           | Example tools only                                                            |
-| infra/terraform        | IMPLEMENTED           | Validated with `terraform validate`. Never applied                            |
+| Module                 | Status                | Notes                                                                        |
+| ---------------------- | --------------------- | ---------------------------------------------------------------------------- |
+| packages/config        | IMPLEMENTED           | zod env validation and feature flags                                         |
+| packages/security      | IMPLEMENTED           | headers and CSP, rate limiter (memory, Redis), sanitizing, HMAC, audit       |
+| packages/db            | IMPLEMENTED           | Drizzle schema, migration, in-memory PGlite for tests                        |
+| packages/auth          | IMPLEMENTED           | Better Auth factory: email, social, orgs, MFA and passkey toggles, MCP OAuth |
+| packages/ai            | IMPLEMENTED           | Tool registry, agent kit, chat route helper. Bedrock not run live            |
+| packages/payments      | IMPLEMENTED           | Razorpay orders, signature checks, webhooks update subscriptions             |
+| packages/crm           | IMPLEMENTED           | Contacts and deals on Postgres                                               |
+| packages/erp           | IMPLEMENTED (minimal) | Invoices, inventory, tax, invoice PDF, ledger. Not wired to UI or API routes |
+| packages/ui            | IMPLEMENTED           | shadcn/ui components with CSS-variable theme                                 |
+| packages/integrations  | SCAFFOLD              | Composio v3.1 client matched to the docs, no live call made                  |
+| packages/analytics     | SCAFFOLD              | Thin PostHog wrappers                                                        |
+| packages/observability | SCAFFOLD              | pino, OpenTelemetry init, health checks. Thin wrappers                       |
+| apps/web               | IMPLEMENTED           | Contact form delivers via mail provider. Razorpay webhook updates billing    |
+| apps/admin             | IMPLEMENTED           | MFA enrollment screen at `/security/mfa`. Not tested in a browser            |
+| apps/mcp-server        | IMPLEMENTED           | Example tools only                                                           |
+| infra/terraform        | IMPLEMENTED           | Validated with `terraform validate`. Never applied                           |
 
-Not verified against live services: Bedrock chat, Razorpay checkout, Composio endpoints, Docker image builds, `terraform apply`.
+Not verified against live services: Bedrock chat, Razorpay checkout and webhooks, Composio calls, SMTP and SES, Redis rate limiting, admin MFA in a browser, Docker image builds, `terraform apply`.
+
+Known open risk: better-auth is pinned to ~1.3.34 (the MCP plugin was dropped in 1.4+) and has unpatched advisories. CI blocks on `pnpm audit --audit-level high` with these ignored by id. Details in [docs/status.md](docs/status.md#dependency-audit).
 
 ## Requirements
 

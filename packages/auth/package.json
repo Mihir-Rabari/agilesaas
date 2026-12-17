@@ -19,6 +19,6 @@
     "drizzle-orm": "^0.45.0"
   },
   "devDependencies": {
-    "vitest": "^2.1.9"
+    "vitest": "^4.1.12"
   }
 }
