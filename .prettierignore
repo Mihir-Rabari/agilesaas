@@ -2,3 +2,5 @@ pnpm-lock.yaml
 .next
 dist
 .agents
+.claude
+.kiro

@@ -4,7 +4,7 @@ install:
 	pnpm install
 
 dev:
-	pnpm --filter @agilesaas/web dev
+	set -a; . ./.env; set +a; pnpm --filter @agilesaas/web dev
 
 check:
 	pnpm lint && pnpm typecheck && pnpm test
@@ -22,7 +22,7 @@ down:
 	docker compose down
 
 db-migrate:
-	pnpm db:migrate
+	set -a; . ./.env; set +a; pnpm db:migrate
 
 tf-fmt:
 	terraform -chdir=infra/terraform fmt -recursive
