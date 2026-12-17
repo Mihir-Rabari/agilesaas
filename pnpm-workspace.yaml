@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Dependencies allowed to run install scripts. esbuild fetches its native binary.
+# core-js, protobufjs and posthog-js scripts are non-essential (postinstall banners).
+allowBuilds:
+  esbuild: true
+  core-js: false
+  protobufjs: false
+  posthog-js: false

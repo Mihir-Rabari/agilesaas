@@ -1,0 +1,98 @@
+import { tool, type Tool } from "ai";
+import { z } from "zod";
+
+/** Context passed to every tool call. Extend per product via module augmentation or `extra`. */
+export interface ToolContext {
+  userId?: string;
+  orgId?: string;
+  extra?: Record<string, unknown>;
+}
+
+export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
+  name: string;
+  description: string;
+  /** Zod schema of the input. Must be a z.object for MCP compatibility. */
+  schema: S;
+  execute(input: z.infer<S>, ctx: ToolContext): Promise<unknown> | unknown;
+}
+
+/** Helper that preserves schema inference. */
+export function defineTool<S extends z.ZodTypeAny>(def: ToolDefinition<S>): ToolDefinition<S> {
+  return def;
+}
+
+export class ToolNotFoundError extends Error {
+  constructor(name: string) {
+    super(`Unknown tool: ${name}`);
+    this.name = "ToolNotFoundError";
+  }
+}
+
+/**
+ * Single source of truth for tools. The AI agent and the MCP server both read from the
+ * same registry, so a tool is written once and exposed on both surfaces.
+ */
+export class ToolRegistry {
+  private tools = new Map<string, ToolDefinition>();
+
+  register(def: ToolDefinition<z.ZodTypeAny>): this {
+    if (this.tools.has(def.name)) throw new Error(`Tool already registered: ${def.name}`);
+    this.tools.set(def.name, def);
+    return this;
+  }
+
+  has(name: string): boolean {
+    return this.tools.has(name);
+  }
+
+  get(name: string): ToolDefinition | undefined {
+    return this.tools.get(name);
+  }
+
+  list(): ToolDefinition[] {
+    return [...this.tools.values()];
+  }
+
+  /** Validate input against the tool schema, then run it. Throws ZodError on bad input. */
+  async execute(name: string, input: unknown, ctx: ToolContext = {}): Promise<unknown> {
+    const def = this.tools.get(name);
+    if (!def) throw new ToolNotFoundError(name);
+    const parsed = def.schema.parse(input);
+    return def.execute(parsed, ctx);
+  }
+
+  /** Adapt to the Vercel AI SDK `tools` option. */
+  toAiTools(ctx: ToolContext = {}): Record<string, Tool> {
+    return Object.fromEntries(
+      this.list().map((def) => [
+        def.name,
+        tool({
+          description: def.description,
+          parameters: def.schema,
+          execute: async (input: unknown) => def.execute(input, ctx),
+        }),
+      ]),
+    );
+  }
+}
+
+/** Example tools used by the example agent and the MCP server. */
+export function registerExampleTools(registry: ToolRegistry): ToolRegistry {
+  return registry
+    .register(
+      defineTool({
+        name: "get_current_time",
+        description: "Get the current date and time in ISO 8601 format (UTC).",
+        schema: z.object({}),
+        execute: () => ({ now: new Date().toISOString() }),
+      }),
+    )
+    .register(
+      defineTool({
+        name: "add_numbers",
+        description: "Add two numbers and return the sum.",
+        schema: z.object({ a: z.number(), b: z.number() }),
+        execute: ({ a, b }) => ({ sum: a + b }),
+      }),
+    );
+}

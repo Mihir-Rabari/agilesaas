@@ -1,0 +1,64 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ToolRegistry, defineTool, registerExampleTools } from "@agilesaas/ai";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createMcpHttpServer } from "../src/http";
+
+let server: Server;
+let url: string;
+
+beforeAll(async () => {
+  const registry = registerExampleTools(new ToolRegistry()).register(
+    defineTool({
+      name: "whoami",
+      description: "Return the caller id",
+      schema: z.object({}),
+      execute: (_i, ctx) => ({ userId: ctx.userId }),
+    }),
+  );
+  server = createMcpHttpServer({
+    registry,
+    baseUrl: "http://localhost",
+    authenticate: async (req) =>
+      req.headers.get("authorization") === "Bearer good" ? { userId: "user-1" } : null,
+    healthChecks: { ok: async () => true },
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise((r) => server.close(r)));
+
+describe("mcp http server", () => {
+  it("serves health endpoints", async () => {
+    expect((await fetch(`${url}/healthz`)).status).toBe(200);
+    expect((await fetch(`${url}/readyz`)).status).toBe(200);
+    expect((await fetch(`${url}/nope`)).status).toBe(404);
+  });
+
+  it("challenges unauthenticated requests with resource metadata", async () => {
+    const res = await fetch(`${url}/mcp`, { method: "POST", body: "{}" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain("/.well-known/oauth-protected-resource");
+  });
+
+  it("lists and calls tools for an authenticated MCP client", async () => {
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+        requestInit: { headers: { authorization: "Bearer good" } },
+      }),
+    );
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_numbers", "get_current_time", "whoami"]);
+
+    const sum = await client.callTool({ name: "add_numbers", arguments: { a: 2, b: 40 } });
+    expect(JSON.parse((sum.content as { text: string }[])[0]!.text)).toEqual({ sum: 42 });
+
+    const who = await client.callTool({ name: "whoami", arguments: {} });
+    expect(JSON.parse((who.content as { text: string }[])[0]!.text)).toEqual({ userId: "user-1" });
+    await client.close();
+  });
+});
