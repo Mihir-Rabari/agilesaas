@@ -10,3 +10,4 @@ coverage
 *.tfstate*
 
 next-env.d.ts
+infra/terraform/modules/**/.terraform.lock.hcl
