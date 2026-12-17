@@ -52,3 +52,13 @@ describe("web middleware", () => {
     expect(last).toBe(429);
   });
 });
+
+describe("web middleware rate limit without X-Forwarded-For", () => {
+  it("does not put different clients in one shared bucket", async () => {
+    const call = (ua: string) =>
+      middleware(req("/api/other", { headers: { "user-agent": ua } })).then((r) => r.status);
+    for (let i = 0; i < 120; i++) await call("flood-client");
+    expect(await call("flood-client")).toBe(429);
+    expect(await call("other-client")).not.toBe(429);
+  });
+});

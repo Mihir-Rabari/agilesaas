@@ -9,13 +9,17 @@
     ".": "./src/index.ts",
     "./headers": "./src/headers.ts",
     "./client-ip": "./src/client-ip.ts",
-    "./rate-limit": "./src/rate-limit.ts"
+    "./rate-limit": "./src/rate-limit.ts",
+    "./identity": "./src/identity.ts",
+    "./redis": "./src/redis.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": {},
+  "dependencies": {
+    "ioredis": "^5.11.1"
+  },
   "devDependencies": {
     "vitest": "^2.1.9"
   }

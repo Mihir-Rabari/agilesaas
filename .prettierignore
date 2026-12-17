@@ -4,3 +4,4 @@ dist
 .agents
 .claude
 .kiro
+apps/admin/tsconfig.json

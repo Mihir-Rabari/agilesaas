@@ -7,6 +7,13 @@ import {
   REQUEST_ID_HEADER,
   type HealthCheck,
 } from "@agilesaas/observability";
+import {
+  clientIpFromForwarded,
+  rateLimitHeaders,
+  rateLimitIdentity,
+  trustedHopsFromEnv,
+  type RateLimiter,
+} from "@agilesaas/security";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { buildMcpServer } from "./mcp";
 
@@ -19,8 +26,23 @@ export interface McpAppOptions {
   /** Extra handlers, for example Better Auth routes and OAuth discovery documents. */
   routes?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean;
   healthChecks?: Record<string, HealthCheck>;
+  /**
+   * Browser origins allowed to call /mcp. Requests with an Origin header outside this list get
+   * 403. Requests without Origin (non-browser MCP clients) are not affected.
+   */
+  allowedOrigins?: string[];
+  /** Limiter keyed by client IP before auth and by user id after auth. */
+  rateLimiter?: RateLimiter;
+  /** Requests per window, used only for the X-RateLimit-Limit header. */
+  rateLimit?: number;
+  /** Trusted proxy hops for X-Forwarded-For. Defaults to TRUSTED_PROXY_HOPS. */
+  trustedProxyHops?: number;
   /** Max JSON body size in bytes. */
   maxBodyBytes?: number;
+}
+
+function headerString(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v.join(", ") : v;
 }
 
 function toWebRequest(req: IncomingMessage, baseUrl: string): Request {
@@ -69,6 +91,23 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
   const resourceMetadata = `${opts.baseUrl.replace(/\/$/, "")}/.well-known/oauth-protected-resource`;
 
+  const allowedOrigins = new Set((opts.allowedOrigins ?? []).map((o) => o.replace(/\/$/, "")));
+  const hops = opts.trustedProxyHops ?? trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS);
+  const limitValue = opts.rateLimit ?? 0;
+
+  async function limited(res: ServerResponse, key: string): Promise<boolean> {
+    if (!opts.rateLimiter) return false;
+    const r = await opts.rateLimiter.consume(key);
+    if (r.allowed) return false;
+    res
+      .writeHead(429, {
+        "content-type": "application/json",
+        ...rateLimitHeaders(r, limitValue),
+      })
+      .end('{"error":"rate limited"}');
+    return true;
+  }
+
   return createServer(async (req, res) => {
     const requestId = getRequestId(req.headers as Record<string, string | undefined>);
     res.setHeader(REQUEST_ID_HEADER, requestId);
@@ -86,6 +125,21 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
         return;
       }
 
+      const origin = req.headers.origin;
+      if (origin !== undefined && !allowedOrigins.has(origin.replace(/\/$/, ""))) {
+        res
+          .writeHead(403, { "content-type": "application/json" })
+          .end('{"error":"origin not allowed"}');
+        return;
+      }
+
+      const ipKey = rateLimitIdentity(
+        clientIpFromForwarded(headerString(req.headers["x-forwarded-for"]), hops),
+        { get: (n) => headerString(req.headers[n.toLowerCase()]) ?? null },
+        req.socket.remoteAddress,
+      );
+      if (await limited(res, ipKey)) return;
+
       const ctx = await opts.authenticate(toWebRequest(req, opts.baseUrl));
       if (!ctx) {
         res
@@ -96,6 +150,8 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
           .end('{"error":"unauthorized"}');
         return;
       }
+
+      if (await limited(res, `user:${ctx.userId}`)) return;
 
       // Stateless mode: a fresh server and transport per request.
       const body = req.method === "POST" ? await readBody(req, maxBody) : undefined;

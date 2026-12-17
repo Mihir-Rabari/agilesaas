@@ -52,3 +52,22 @@ describe("POST /api/contact", () => {
     expect(ok.status).toBe(202);
   });
 });
+
+describe("route rate limits", () => {
+  it("returns 429 on the contact route after the limit", async () => {
+    vi.resetModules();
+    process.env.BETTER_AUTH_SECRET = "x".repeat(32);
+    const { POST } = await import("../src/app/api/contact/route");
+    const call = (xff: string) =>
+      POST(
+        new Request("http://t/api/contact", {
+          method: "POST",
+          headers: { "x-forwarded-for": xff },
+          body: "{}",
+        }),
+      ).then((r) => r.status);
+    for (let i = 0; i < 5; i++) expect(await call("9.9.9.9")).toBe(400);
+    expect(await call("9.9.9.9")).toBe(429);
+    expect(await call("8.8.8.8")).toBe(400);
+  });
+});

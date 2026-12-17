@@ -62,3 +62,57 @@ describe("mcp http server", () => {
     await client.close();
   });
 });
+
+describe("mcp origin and rate limit", () => {
+  async function start(extra: Partial<Parameters<typeof createMcpHttpServer>[0]>) {
+    const s = createMcpHttpServer({
+      registry: registerExampleTools(new ToolRegistry()),
+      baseUrl: "http://localhost",
+      authenticate: async (req) =>
+        req.headers.get("authorization") === "Bearer good" ? { userId: "user-1" } : null,
+      ...extra,
+    });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+    return { s, u: `http://127.0.0.1:${(s.address() as AddressInfo).port}/mcp` };
+  }
+
+  it("rejects browser origins that are not allowed and permits listed ones", async () => {
+    const { s, u } = await start({ allowedOrigins: ["https://app.example.com"] });
+    try {
+      const bad = await fetch(u, {
+        method: "POST",
+        body: "{}",
+        headers: { origin: "https://evil.test" },
+      });
+      expect(bad.status).toBe(403);
+      const ok = await fetch(u, {
+        method: "POST",
+        body: "{}",
+        headers: { origin: "https://app.example.com" },
+      });
+      expect(ok.status).toBe(401);
+      const none = await fetch(u, { method: "POST", body: "{}" });
+      expect(none.status).toBe(401);
+    } finally {
+      await new Promise((r) => s.close(r));
+    }
+  });
+
+  it("rate limits per client before auth and per user after auth", async () => {
+    const { MemoryRateLimiter } = await import("@agilesaas/security");
+    const { s, u } = await start({
+      rateLimiter: new MemoryRateLimiter({ limit: 2, windowMs: 60_000 }),
+      rateLimit: 2,
+    });
+    try {
+      const statuses: number[] = [];
+      for (let i = 0; i < 3; i++)
+        statuses.push((await fetch(u, { method: "POST", body: "{}" })).status);
+      expect(statuses).toEqual([401, 401, 429]);
+      const res = await fetch(u, { method: "POST", body: "{}" });
+      expect(res.headers.get("retry-after")).toBeTruthy();
+    } finally {
+      await new Promise((r) => s.close(r));
+    }
+  });
+});

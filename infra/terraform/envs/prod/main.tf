@@ -163,6 +163,8 @@ module "svc_web" {
     BETTER_AUTH_URL      = "${local.scheme}://${local.apps.web.host}"
     NEXT_PUBLIC_SITE_URL = "${local.scheme}://${local.apps.web.host}"
     SERVICE_NAME         = "web"
+    # CloudFront and the ALB each append one X-Forwarded-For entry. Admin and MCP sit behind the ALB only.
+    TRUSTED_PROXY_HOPS = var.enable_cloudfront ? "2" : "1"
   })
   secret_arns = merge(local.common_secrets, {
     RAZORPAY_WEBHOOK_SECRET = module.secrets.arns["RAZORPAY_WEBHOOK_SECRET"]
@@ -197,6 +199,7 @@ module "svc_admin" {
     ADMIN_IP_ALLOWLIST = join(",", var.admin_ip_allowlist)
     ADMIN_REQUIRE_MFA  = tostring(var.admin_require_mfa)
     SERVICE_NAME       = "admin"
+    TRUSTED_PROXY_HOPS = "1"
   })
   secret_arns = {
     DATABASE_URL      = module.secrets.arns["DATABASE_URL"]
@@ -227,10 +230,11 @@ module "svc_mcp" {
   log_retention_days     = var.log_retention_days
   extra_task_policy_json = local.bedrock_policy
   environment = merge(local.common_env, {
-    MCP_PORT        = tostring(local.apps.mcp.port)
-    APP_URL         = "${local.scheme}://${local.apps.mcp.host}"
-    BETTER_AUTH_URL = "${local.scheme}://${local.apps.mcp.host}"
-    SERVICE_NAME    = "mcp-server"
+    MCP_PORT           = tostring(local.apps.mcp.port)
+    APP_URL            = "${local.scheme}://${local.apps.mcp.host}"
+    BETTER_AUTH_URL    = "${local.scheme}://${local.apps.mcp.host}"
+    SERVICE_NAME       = "mcp-server"
+    TRUSTED_PROXY_HOPS = "1"
   })
   secret_arns = {
     DATABASE_URL       = module.secrets.arns["DATABASE_URL"]

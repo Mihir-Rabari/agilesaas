@@ -1,5 +1,6 @@
 import { getEnv } from "@agilesaas/config";
 import { z } from "zod";
+import { rateLimit } from "@/lib/server";
 import { createMailProvider, deliverContact } from "@/lib/mail";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,8 @@ const body = z.object({
 
 /** Validates the message and delivers it through the configured mail provider. */
 export async function POST(req: Request): Promise<Response> {
+  const limited = await rateLimit(req, "contact", { limit: 5, windowMs: 60_000 });
+  if (limited) return limited;
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "invalid body" }, { status: 400 });
   const env = getEnv();

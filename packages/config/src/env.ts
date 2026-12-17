@@ -55,6 +55,8 @@ export const envSchema = z.object({
   REDIS_URL: optionalString,
 
   OTEL_EXPORTER_OTLP_ENDPOINT: optionalString,
+  /** Comma separated browser origins allowed to call /mcp. Empty rejects all browser origins. */
+  MCP_ALLOWED_ORIGINS: optionalString,
   MCP_PORT: z.coerce.number().int().positive().default(3100),
 });
 
