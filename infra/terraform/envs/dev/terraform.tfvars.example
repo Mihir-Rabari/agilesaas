@@ -1,0 +1,13 @@
+environment = "dev"
+
+# Without a certificate the ALB serves HTTP only. Use a real ACM certificate for anything public.
+certificate_arn = ""
+
+web_domain   = "dev.example.com"
+admin_domain = "admin.dev.example.com"
+mcp_domain   = "mcp.dev.example.com"
+
+# Restrict the admin app at the load balancer, for example your office or VPN range.
+admin_allowed_cidrs = []
+
+alarm_email = ""
