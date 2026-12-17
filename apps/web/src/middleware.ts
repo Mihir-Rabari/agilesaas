@@ -1,0 +1,50 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { MemoryRateLimiter, rateLimitHeaders } from "@agilesaas/security/rate-limit";
+import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
+import { hasSessionCookie } from "@/lib/cookies";
+import { webSecurityHeaders } from "@/lib/security";
+
+const API_LIMIT = 120;
+// Per-instance limiter. Swap for RedisRateLimiter when running multiple replicas.
+const limiter = new MemoryRateLimiter({ limit: API_LIMIT, windowMs: 60_000 });
+
+function withHeaders(res: NextResponse, requestId: string): NextResponse {
+  for (const [k, v] of Object.entries(webSecurityHeaders())) res.headers.set(k, v);
+  res.headers.set("x-request-id", requestId);
+  return res;
+}
+
+export async function middleware(req: NextRequest): Promise<NextResponse> {
+  const requestId = req.headers.get("x-request-id") ?? crypto.randomUUID();
+  const { pathname } = req.nextUrl;
+
+  if (pathname.startsWith("/dashboard") && !hasSessionCookie((n) => req.cookies.has(n))) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/sign-in";
+    url.search = `?next=${encodeURIComponent(pathname)}`;
+    return withHeaders(NextResponse.redirect(url), requestId);
+  }
+
+  if (pathname.startsWith("/api/") && pathname !== "/api/health") {
+    const ip =
+      clientIpFromForwarded(
+        req.headers.get("x-forwarded-for"),
+        trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
+      ) ?? "unknown";
+    const result = await limiter.consume(ip);
+    if (!result.allowed) {
+      const res = NextResponse.json({ error: "rate limited" }, { status: 429 });
+      for (const [k, v] of Object.entries(rateLimitHeaders(result, API_LIMIT)))
+        res.headers.set(k, v);
+      return withHeaders(res, requestId);
+    }
+  }
+
+  const headers = new Headers(req.headers);
+  headers.set("x-request-id", requestId);
+  return withHeaders(NextResponse.next({ request: { headers } }), requestId);
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

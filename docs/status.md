@@ -1,0 +1,66 @@
+# Module status
+
+IMPLEMENTED means the code exists and has automated tests. SCAFFOLD means the code exists but is thin, incomplete, or depends on a live service that has not been exercised. This file is the source of truth. Update it in the same commit as the change.
+
+## Packages
+
+| Module                 | Status                | What works                                                                                                     | Gaps                                                               |
+| ---------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| packages/config        | IMPLEMENTED           | zod env schema, feature flags                                                                                  |                                                                    |
+| packages/security      | IMPLEMENTED           | Security headers and CSP builder, memory and Redis rate limiters, sanitizers, HMAC verification, audit logging | Redis limiter tested with a fake client only                       |
+| packages/db            | IMPLEMENTED           | Drizzle schema, generated migration, audit sink, PGlite test helper                                            |                                                                    |
+| packages/auth          | IMPLEMENTED           | Better Auth factory with email, social, orgs, MFA and passkey toggles, MCP OAuth                               | Social providers and passkeys not exercised against live providers |
+| packages/ai            | IMPLEMENTED           | Tool registry, agent kit, chat route helper, example tools                                                     | Bedrock model not called live                                      |
+| packages/payments      | IMPLEMENTED           | Order creation, payment signature verification, webhook verification and event mapping                         | Live Razorpay not exercised                                        |
+| packages/crm           | IMPLEMENTED           | Contacts and deals on Postgres behind an interface                                                             |                                                                    |
+| packages/erp           | IMPLEMENTED (minimal) | Invoice and inventory records                                                                                  | No tax, PDF generation or ledger                                   |
+| packages/ui            | IMPLEMENTED           | Button, Input, Label, Card, Badge, Dialog, Table, theme tokens                                                 |                                                                    |
+| packages/integrations  | SCAFFOLD              | Composio REST client behind `IntegrationProvider`, unit tested with mocked fetch                               | v3 endpoints unverified against the live API                       |
+| packages/analytics     | SCAFFOLD              | PostHog client and server wrappers with no-op fallback                                                         | Unit level only                                                    |
+| packages/observability | SCAFFOLD              | pino logger, OpenTelemetry init, health endpoints, request IDs                                                 | Unit level only                                                    |
+
+## Apps
+
+| App             | Status      | What works                                                                                                                         | Gaps                     |
+| --------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| apps/web        | IMPLEMENTED | Marketing pages, blog and docs from MDX, SEO and AEO routes, auth pages, dashboard shell, security middleware                      | See scaffold list below  |
+| apps/admin      | IMPLEMENTED | Separate auth, email allowlist, IP allowlist, MFA enforcement check, users, orgs, subscriptions, CRM, audit log, flags (read-only) | No MFA enrollment screen |
+| apps/mcp-server | IMPLEMENTED | Streamable HTTP MCP, OAuth through Better Auth, example tools, health endpoints                                                    | Example tools only       |
+
+## Infrastructure and tooling
+
+| Item                    | Status      | Notes                                                                                            |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------ |
+| infra/terraform modules | IMPLEMENTED | `terraform fmt` and `validate` pass for every module and both envs. No `plan` or `apply` was run |
+| Deploy workflow         | SCAFFOLD    | `.github/workflows/deploy.yml` has not run against a real AWS account                            |
+| Dockerfiles             | SCAFFOLD    | Written for web, admin and mcp-server. Images were not built in the authoring sandbox            |
+| tools/create-saas       | IMPLEMENTED | Unit tested. Terraform edits for a new product are manual (printed by the tool)                  |
+| Agent skills            | IMPLEMENTED | `.agents/skills`, mirrored to `.claude/skills` and `.kiro/steering`                              |
+
+## Known scaffolds inside implemented modules
+
+- **Contact form.** `/api/contact` validates the request but does not send it anywhere.
+- **Razorpay webhook.** `/api/payments/webhook` verifies the signature and writes an audit entry. It does not update the `subscriptions` table.
+- **Redis rate limiting.** `RedisRateLimiter` exists and Terraform sets `RATE_LIMIT_STORE=redis`, but no app constructs it. The web middleware uses a per-instance memory limiter, so limits are per replica. The WAF rate rule (2000 requests per 5 minutes per IP) applies across replicas.
+- **Admin identity.** Admin shares the user table with the web app. Access now also requires a verified email (`decideAccess`), and `ADMIN_REQUIRE_MFA` defaults to on in production. Web sign-up still has no verification email flow, so admin accounts must be verified through OAuth or by an operator setting `email_verified`. A dedicated admin role column is not implemented.
+- **Client IP.** `clientIpFromForwarded` uses the right-most `X-Forwarded-For` entry for `TRUSTED_PROXY_HOPS` (default 1, one ALB). Set a higher value if CloudFront sits in front of the ALB.
+- **Payments fulfilment (not fixed).** `/api/payments/verify` checks only the signature. Orders are not persisted per user, and webhook events are not deduplicated. This needs a schema and migration and belongs with the billing feature.
+- **Chat rate limit (not fixed).** The web middleware runs on the edge runtime, which cannot use `RedisRateLimiter`, and there is no per-user chat limit. The WAF rate rule is the cross-replica backstop. Move the limit into the chat route handler with Redis when billing lands.
+- **MCP server (not fixed).** No per-token throttle or `Origin` check on `/mcp`. Calls need a bearer token and the WAF rate rule applies. Add both before exposing it to browser clients.
+- **Deploy gate.** Deploy runs after CI succeeds on main (`workflow_run`). `pnpm audit` stays non-blocking because it currently reports 19 high and 6 critical findings in transitive dependencies. Make it blocking after they are triaged.
+- **Admin middleware.** It only checks cookie presence. Every console page must call `requireAdmin`, which verifies the session and audits.
+- **Admin MFA.** `ADMIN_REQUIRE_MFA` blocks users without two-factor enabled. There is no screen to enroll.
+- **ERP.** No tax rules, PDF output or double-entry ledger.
+- **Analytics and observability.** Thin wrappers with unit tests only.
+
+## Not verified against live services
+
+- AWS Bedrock chat
+- Razorpay checkout and webhook delivery
+- Composio v3 endpoints
+- Docker image builds
+- `terraform plan` and `terraform apply`
+
+## Security notes
+
+The web app CSP allows `'unsafe-inline'` for scripts because pages are statically rendered and cannot carry a per-request nonce. This is documented in `apps/web/src/lib/security.ts` and [security.md](security.md). The admin app also allows it for Next.js bootstrap scripts but loads no third-party scripts.

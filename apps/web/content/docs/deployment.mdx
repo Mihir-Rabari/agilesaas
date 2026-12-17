@@ -1,0 +1,8 @@
+---
+title: Deployment
+description: Container images and AWS infrastructure.
+date: 2025-01-15
+order: 3
+---
+
+Each app has a multi-stage Dockerfile that produces a small, non-root image using Next.js standalone output. The web and admin apps are deployed as separate services, so the admin app never shares a domain or process with the public site.

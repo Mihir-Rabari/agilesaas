@@ -1,0 +1,72 @@
+import { featureFlags, type Env } from "@agilesaas/config";
+
+export interface OAuthCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface AuthConfig {
+  appName: string;
+  secret: string;
+  baseURL: string;
+  trustedOrigins: string[];
+  emailPassword: { enabled: boolean; requireEmailVerification: boolean; disableSignUp?: boolean };
+  socialProviders: { google?: OAuthCredentials; github?: OAuthCredentials };
+  organizations: boolean;
+  mfa: boolean;
+  passkey: boolean;
+  /** Cookie name prefix. Use a distinct value per app that shares a host (for example the admin app). */
+  cookiePrefix?: string;
+  /** When set, Better Auth acts as the OAuth provider for MCP clients. */
+  mcp: false | { loginPage: string };
+}
+
+/** Sensible defaults. Override any part per product. */
+export function defineAuthConfig(
+  required: Pick<AuthConfig, "secret" | "baseURL">,
+  overrides: Partial<AuthConfig> = {},
+): AuthConfig {
+  return {
+    appName: "AgileSaaS",
+    trustedOrigins: [required.baseURL],
+    emailPassword: { enabled: true, requireEmailVerification: false },
+    socialProviders: {},
+    organizations: true,
+    mfa: false,
+    passkey: false,
+    mcp: false,
+    ...overrides,
+    ...required,
+  };
+}
+
+/** Derive an AuthConfig from validated env. Social providers need both id and secret. */
+export function authConfigFromEnv(env: Env, overrides: Partial<AuthConfig> = {}): AuthConfig {
+  const flags = featureFlags(env);
+  const socialProviders: AuthConfig["socialProviders"] = {};
+  if (flags.socialLogin) {
+    if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+      socialProviders.google = {
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+      };
+    }
+    if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+      socialProviders.github = {
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+      };
+    }
+  }
+  return defineAuthConfig(
+    { secret: env.BETTER_AUTH_SECRET, baseURL: env.BETTER_AUTH_URL },
+    {
+      socialProviders,
+      organizations: flags.organizations,
+      mfa: flags.mfa,
+      passkey: flags.passkey,
+      mcp: flags.mcp ? { loginPage: `${env.BETTER_AUTH_URL}/sign-in` } : false,
+      ...overrides,
+    },
+  );
+}

@@ -1,0 +1,12 @@
+---
+title: Configuration
+description: Environment variables and feature flags.
+date: 2025-01-15
+order: 2
+---
+
+All configuration is read from environment variables and validated with zod in `packages/config`. The app fails fast at startup with a list of problems.
+
+## Feature flags
+
+Flags such as `FEATURE_MFA`, `FEATURE_PAYMENTS` and `FEATURE_AI` toggle optional modules. Payments require Razorpay keys when enabled.

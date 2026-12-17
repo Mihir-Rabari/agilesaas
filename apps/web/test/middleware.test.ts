@@ -1,0 +1,54 @@
+import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
+import { middleware } from "@/middleware";
+
+const req = (path: string, init: ConstructorParameters<typeof NextRequest>[1] = {}) =>
+  new NextRequest(`http://localhost:3000${path}`, init);
+
+describe("web middleware", () => {
+  it("adds security headers and a request id", async () => {
+    const res = await middleware(req("/"));
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("allows Razorpay checkout in CSP", async () => {
+    const csp = (await middleware(req("/"))).headers.get("content-security-policy");
+    expect(csp).toContain("https://checkout.razorpay.com");
+  });
+
+  it("redirects anonymous dashboard requests to sign-in", async () => {
+    const res = await middleware(req("/dashboard/chat"));
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe(
+      "http://localhost:3000/sign-in?next=%2Fdashboard%2Fchat",
+    );
+  });
+
+  it("lets requests with a session cookie through", async () => {
+    const res = await middleware(
+      req("/dashboard", { headers: { cookie: "better-auth.session_token=abc" } }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("rate limits API calls per IP", async () => {
+    const ip = { "x-forwarded-for": "203.0.113.9" };
+    let last = 200;
+    for (let i = 0; i < 125; i++) {
+      last = (await middleware(req("/api/contact", { headers: ip }))).status;
+    }
+    expect(last).toBe(429);
+  });
+
+  it("does not let a spoofed left-most X-Forwarded-For dodge the limit", async () => {
+    let last = 200;
+    for (let i = 0; i < 125; i++) {
+      const headers = { "x-forwarded-for": `10.9.${i}.1, 203.0.113.77` };
+      last = (await middleware(req("/api/contact", { headers }))).status;
+    }
+    expect(last).toBe(429);
+  });
+});
