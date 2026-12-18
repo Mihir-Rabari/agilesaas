@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@agilesaas/ui";
+import { Card, CardContent, CardDescription, CardHeader } from "@agilesaas/ui";
 
 export function AuthShell({
   title,
@@ -17,9 +17,7 @@ export function AuthShell({
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>
-            <h1>{title}</h1>
-          </CardTitle>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">{title}</h1>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

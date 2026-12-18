@@ -40,7 +40,7 @@ docs/            Architecture, decisions, security, monitoring, new-product guid
 | apps/mcp-server        | IMPLEMENTED           | Example tools only                                                           |
 | infra/terraform        | IMPLEMENTED           | Validated with `terraform validate`. Never applied                           |
 
-Not verified against live services: Bedrock chat, Razorpay checkout and webhooks, Composio calls, SMTP and SES, Redis rate limiting, admin MFA in a browser, Docker image builds, `terraform apply`.
+Not verified against live services: Bedrock chat, Razorpay checkout and webhooks, Composio calls, SMTP and SES, Redis rate limiting, Docker image builds and the GitHub Actions browser job, `terraform apply`.
 
 Dependency audit: no advisories are ignored. CI blocks on `pnpm audit --audit-level high`. Details in [docs/status.md](docs/status.md#dependency-audit).
 
@@ -85,7 +85,7 @@ pnpm build
 scripts/tf-validate.sh
 ```
 
-CI runs the same JavaScript checks plus a secrets scan (`.github/workflows/ci.yml`).
+CI runs the same JavaScript checks, a Docker build of every image (nothing pushed) and a secrets scan (`.github/workflows/ci.yml`). Browser tests live in `tools/e2e` and run with `pnpm --filter @agilesaas/e2e install:browser` then `pnpm --filter @agilesaas/e2e test:e2e` against a migrated Postgres (`DATABASE_URL`). They are a separate workflow, `e2e.yml`. Steps that need your AWS and provider accounts are in [docs/launch-checklist.md](docs/launch-checklist.md).
 
 ## Configure
 

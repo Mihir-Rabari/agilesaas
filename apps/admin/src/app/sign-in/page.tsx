@@ -1,4 +1,4 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@agilesaas/ui";
+import { Card, CardContent, CardDescription, CardHeader } from "@agilesaas/ui";
 import { SignInForm } from "@/components/sign-in-form";
 
 export const metadata = { title: "Sign in" };
@@ -8,9 +8,7 @@ export default function SignInPage() {
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>
-            <h1>Admin sign in</h1>
-          </CardTitle>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">Admin sign in</h1>
           <CardDescription>Authorized staff only.</CardDescription>
         </CardHeader>
         <CardContent>

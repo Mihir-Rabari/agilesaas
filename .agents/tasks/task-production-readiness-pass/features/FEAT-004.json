@@ -2,7 +2,7 @@
   "id": "FEAT-004",
   "type": "chore",
   "description": "Browser tests (Playwright), CI workflows, Docker build job, launch checklist and status docs",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "Check if Playwright browsers install in sandbox (npx playwright install chromium); pin @playwright/test and browser version",
     "Add e2e package/tests: admin MFA enroll with QR/TOTP, TOTP sign-in, backup-code sign-in; web sign-up, email verification (capture console mail), sign-in; OAuth consent page; CRM and ERP dashboard pages",
@@ -21,5 +21,5 @@
     "Run the verification chain from context.json for touched areas; commit with a conventional message"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "Playwright 1.66.1 + Chromium install works in sandbox. 13 e2e tests in tools/e2e passed locally against PGlite via pglite-socket (maxConnections 50) with both apps under next dev; not run on GitHub Actions or real Postgres. Admin backup-code step added with 8 unit tests. Fixed h1-inside-h3 hydration error in web AuthShell and admin sign-in. Verification chain, tf-validate, pnpm audit pass. Docker builds unrun (no daemon). Terraform gap found, not changed: envs set no MAIL_PROVIDER/MAIL_FROM/CONTACT_TO_EMAIL/RAZORPAY_KEY_ID/FEATURE_* and no ses:SendEmail policy, so web fails to boot in production (assertProductionMail). Documented in docs/launch-checklist.md section 0. pnpm install added minimumReleaseAgeExclude to pnpm-workspace.yaml for playwright 1.66.1. next dev generates apps/*/AGENTS.md; removed, not committed."
 }

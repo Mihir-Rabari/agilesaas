@@ -11,3 +11,5 @@ coverage
 
 next-env.d.ts
 infra/terraform/modules/**/.terraform.lock.hcl
+test-results
+playwright-report

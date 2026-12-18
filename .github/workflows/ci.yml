@@ -22,6 +22,30 @@ jobs:
       - run: pnpm audit:policy
       - run: pnpm audit --audit-level high
 
+  # Builds every image to catch Dockerfile and lockfile drift before deploy. Nothing is pushed.
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - { name: web, dockerfile: apps/web/Dockerfile }
+          - { name: admin, dockerfile: apps/admin/Dockerfile }
+          - { name: mcp-server, dockerfile: apps/mcp-server/Dockerfile }
+          - { name: migrate, dockerfile: packages/db/Dockerfile }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.image.dockerfile }}
+          push: false
+          tags: agilesaas-${{ matrix.image.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.image.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}
+
   secrets-scan:
     runs-on: ubuntu-latest
     steps:
