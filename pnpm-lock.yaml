@@ -343,9 +343,15 @@ importers:
       '@agilesaas/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@agilesaas/crm':
+        specifier: workspace:*
+        version: link:../../packages/crm
       '@agilesaas/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@agilesaas/erp':
+        specifier: workspace:*
+        version: link:../../packages/erp
       '@agilesaas/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations

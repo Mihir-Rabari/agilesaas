@@ -430,6 +430,9 @@ export const erpInvoices = pgTable(
     contactId: text("contact_id").references(() => crmContacts.id, { onDelete: "set null" }),
     status: text("status").notNull().default("draft"),
     currency: text("currency").notNull().default("INR"),
+    /** Net amount before tax. `total` is subtotal plus tax. */
+    subtotal: numeric("subtotal", { precision: 14, scale: 2 }).notNull().default("0"),
+    taxTotal: numeric("tax_total", { precision: 14, scale: 2 }).notNull().default("0"),
     total: numeric("total", { precision: 14, scale: 2 }).notNull().default("0"),
     lineItems: jsonb("line_items").notNull().default([]),
     issuedAt: timestamp("issued_at"),

@@ -78,6 +78,13 @@
       "when": 1797604329362,
       "tag": "0010_late_shotgun",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797604541534,
+      "tag": "0011_light_reaper",
+      "breakpoints": true
     }
   ]
 }
