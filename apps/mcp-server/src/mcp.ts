@@ -8,6 +8,7 @@ export function buildMcpServer(
   ctx: ToolContext,
   name = "agilesaas",
 ): McpServer {
+  registry.assertAllScoped();
   const server = new McpServer({ name, version: "0.0.0" });
   for (const def of registry.list()) {
     const shape = def.schema instanceof z.ZodObject ? def.schema.shape : {};

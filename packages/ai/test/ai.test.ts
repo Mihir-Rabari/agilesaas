@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   ToolNotFoundError,
   ToolScopeError,
+  ToolUnscopedError,
   TOOL_SCOPES,
   ToolRegistry,
   chatRoute,
@@ -45,6 +46,21 @@ describe("ToolRegistry", () => {
     expect(await r.execute("write", {}, { extra: { scopes: ["tools:write"] } })).toBe("ok");
     // In-process callers without scopes are trusted.
     expect(await r.execute("write", {})).toBe("ok");
+  });
+
+  it("rejects a registry with an unscoped tool for MCP but still runs it in process", async () => {
+    const r = new ToolRegistry().register(
+      defineTool({ name: "open", description: "d", schema: z.object({}), execute: () => "ok" }),
+    );
+    expect(r.unscopedTools()).toEqual(["open"]);
+    expect(() => r.assertAllScoped()).toThrow(ToolUnscopedError);
+    // In-process (AI chat) calls carry no scopes and keep working.
+    expect(await r.execute("open", {})).toBe("ok");
+    // A scoped caller never reaches an unlabeled tool, even with every scope.
+    await expect(
+      r.execute("open", {}, { extra: { scopes: ["tools:read", "tools:write"] } }),
+    ).rejects.toThrow(ToolScopeError);
+    expect(() => registerExampleTools(new ToolRegistry()).assertAllScoped()).not.toThrow();
   });
 
   it("requires tools:read on the example tools", async () => {

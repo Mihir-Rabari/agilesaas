@@ -33,6 +33,11 @@ export function createAuth(config: AuthConfig, db: Database) {
     );
   }
   if (config.mcp) {
+    if (config.mcp.fetchClientMetadataResource && process.env.NODE_ENV === "production") {
+      throw new Error(
+        "AuthConfig.mcp.fetchClientMetadataResource is test only and cannot be set when NODE_ENV is production",
+      );
+    }
     // The MCP plugin is the OAuth 2.1 provider. Access tokens are JWTs signed by the jwt plugin,
     // bound to `resource`. Clients identify themselves with Client ID Metadata Documents, and
     // dynamic client registration stays off.

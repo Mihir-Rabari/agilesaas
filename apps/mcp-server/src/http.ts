@@ -89,6 +89,8 @@ function readBody(req: IncomingMessage, max: number): Promise<unknown> {
 }
 
 export function createMcpHttpServer(opts: McpAppOptions): Server {
+  // Fail at startup, not on the first request, when a tool has no requiredScope.
+  opts.registry.assertAllScoped();
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
   const resourceMetadata = `${opts.baseUrl.replace(/\/$/, "")}/.well-known/oauth-protected-resource`;
 
