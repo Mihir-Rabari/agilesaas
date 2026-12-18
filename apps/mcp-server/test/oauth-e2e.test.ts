@@ -319,9 +319,10 @@ describe("oauth + mcp end to end", () => {
     const res = await authorize("openid tools:read", challenge, {
       redirect_uri: "http://127.0.0.1:1/evil",
     });
-    const location =
-      res.status === 302 || res.status === 200 ? await redirectOf(res).catch(() => "") : "";
-    expect(res.status).not.toBe(500);
+    // A fetch without navigation headers gets a JSON redirect instruction with status 200.
+    expect(res.status).toBe(200);
+    const location = await redirectOf(res);
+    expect(location).toContain("error=");
     expect(location).not.toContain("code=");
     expect(location).not.toContain("127.0.0.1:1/evil");
   });

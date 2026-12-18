@@ -29,6 +29,8 @@ beforeAll(async () => {
     ),
     t.db as never,
   );
+  // Plugin init seeds oauth resources in the background; wait for it before tests and teardown.
+  await auth.$context;
   authenticate = createAuthenticator(auth, resource);
   sign = async (payload, expiresAt) => {
     const context = await auth.$context;

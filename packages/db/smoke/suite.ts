@@ -7,8 +7,6 @@ import { payments, webhookEvents } from "../src/schema";
 export interface SmokeTarget {
   db: AnyDatabase;
   close(): Promise<void>;
-  /** True when the driver handles parallel transactions (a real pool). */
-  concurrent: boolean;
 }
 
 const uid = () => crypto.randomUUID();
@@ -55,7 +53,13 @@ async function postEntry(
 }
 
 /** Behaviour checks that need real database semantics (triggers, FK cascades, claims). */
-export function defineSmokeSuite(name: string, open: () => Promise<SmokeTarget>, skip = false) {
+export function defineSmokeSuite(
+  name: string,
+  open: () => Promise<SmokeTarget>,
+  skip = false,
+  /** Set false for single-connection drivers such as PGlite to skip the parallel tests. */
+  concurrent = true,
+) {
   describe.skipIf(skip)(name, () => {
     let t: SmokeTarget;
     beforeAll(async () => {
@@ -124,8 +128,7 @@ export function defineSmokeSuite(name: string, open: () => Promise<SmokeTarget>,
         ).toHaveLength(1);
       });
 
-      it("lets only one of two parallel deliveries win", async () => {
-        if (!t.concurrent) return;
+      it.skipIf(!concurrent)("lets only one of two parallel deliveries win", async () => {
         const eventId = `evt_${uid()}`;
         const payload = { ...event, paymentId: `pay_${uid()}`, orderId: `order_${uid()}` };
         const results = await Promise.all([

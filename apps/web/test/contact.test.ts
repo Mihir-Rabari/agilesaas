@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { deliverContact, type MailMessage, type MailProvider } from "../src/lib/mail";
 
 class FakeMail implements MailProvider {
@@ -35,6 +35,13 @@ describe("deliverContact", () => {
     expect(mail.sent[0]?.subject).not.toMatch(/[\r\n]/);
   });
 });
+
+// Warm the route module (first import compiles the server libraries) so the tests below do not
+// spend their own timeout on it.
+beforeAll(async () => {
+  process.env.BETTER_AUTH_SECRET = "x".repeat(32);
+  await import("../src/app/api/contact/route");
+}, 60_000);
 
 describe("POST /api/contact", () => {
   it("rejects invalid bodies and surfaces provider failures", async () => {
