@@ -8,9 +8,9 @@ Products need email and password, social login, organizations, optional MFA and 
 
 ## Decision
 
-Use Better Auth, wrapped by `createAuth(config, db)` in `packages/auth`. Features switch on through config and `FEATURE_*` flags. The admin app builds its own instance with a separate secret and cookie prefix. The MCP server uses Better Auth's `mcp` plugin as the OAuth provider.
+Use Better Auth, wrapped by `createAuth(config, db)` in `packages/auth`. Features switch on through config and `FEATURE_*` flags. The admin app builds its own instance with a separate secret and cookie prefix. The MCP server uses `@better-auth/mcp` (built on the OAuth 2.1 provider) with the `jwt` plugin, so MCP clients get JWT access tokens bound to the `/mcp` resource. Clients identify themselves through `@better-auth/cimd`. The MCP server verifies tokens with `requireMcpAuth`.
 
-Pin `better-auth` to `~1.3.34`. From 1.4 the built-in `mcp` plugin moved to `@better-auth/oauth-provider`. Moving to it is a planned migration.
+Track `better-auth` at `~1.7` (tilde range, bump deliberately). The old built-in `mcp` plugin was removed in 1.4, which had kept the repo on 1.3.34 and its open advisories. The migration to `@better-auth/mcp` is done and no advisories are ignored.
 
 ## Alternatives
 

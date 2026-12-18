@@ -36,6 +36,20 @@
       "when": 1797515680986,
       "tag": "0004_ledger_integrity_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797594179700,
+      "tag": "0005_drop_legacy_mcp_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797594196682,
+      "tag": "0006_add_oauth_provider_tables",
+      "breakpoints": true
     }
   ]
 }

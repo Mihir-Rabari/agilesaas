@@ -24,7 +24,10 @@ function build() {
     authorize: async (req) => {
       const session = await getSession(req.headers);
       if (!session) return null;
-      return { userId: session.user.id, orgId: session.session.activeOrganizationId ?? undefined };
+      // The organization plugin adds activeOrganizationId. The plugin list is built at runtime, so
+      // the session type does not carry it.
+      const { activeOrganizationId } = session.session as { activeOrganizationId?: string | null };
+      return { userId: session.user.id, orgId: activeOrganizationId ?? undefined };
     },
   });
 }

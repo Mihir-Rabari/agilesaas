@@ -42,7 +42,7 @@ docs/            Architecture, decisions, security, monitoring, new-product guid
 
 Not verified against live services: Bedrock chat, Razorpay checkout and webhooks, Composio calls, SMTP and SES, Redis rate limiting, admin MFA in a browser, Docker image builds, `terraform apply`.
 
-Known open risk: better-auth is pinned to ~1.3.34 (the MCP plugin was dropped in 1.4+) and has unpatched advisories. CI blocks on `pnpm audit --audit-level high` with these ignored by id. Details in [docs/status.md](docs/status.md#dependency-audit).
+Dependency audit: no advisories are ignored. CI blocks on `pnpm audit --audit-level high`. Details in [docs/status.md](docs/status.md#dependency-audit).
 
 ## Requirements
 

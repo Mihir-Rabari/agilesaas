@@ -22,8 +22,10 @@ export function MfaEnroll({ enabled }: { enabled: boolean }) {
     e.preventDefault();
     setError(null);
     const password = String(new FormData(e.currentTarget).get("password"));
-    const { data, error } = await authClient.twoFactor.enable({ password });
-    if (error || !data) return setError(error?.message ?? "Could not start setup");
+    const { data, error } = await authClient.twoFactor.enable({ password, method: "totp" });
+    if (error || !data || data.method !== "totp") {
+      return setError(error?.message ?? "Could not start setup");
+    }
     setTotpURI(data.totpURI);
     setBackupCodes(data.backupCodes);
     setStep("verify");
