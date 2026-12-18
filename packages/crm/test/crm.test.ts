@@ -13,7 +13,7 @@ beforeAll(async () => {
   await t.client.query(`insert into organization (id, name, slug) values ($1, 'Other', $1)`, [
     otherOrg,
   ]);
-}, 30_000);
+}, 60_000);
 afterAll(() => t.close());
 
 describe("DrizzleCrm", () => {

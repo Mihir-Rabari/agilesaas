@@ -185,6 +185,78 @@ describe("chatRoute streaming", () => {
   });
 });
 
+describe("chatRoute stream failure hook", () => {
+  const usage = {
+    inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: 1, reasoning: undefined },
+  };
+  const modelWith = (chunks: unknown[]) =>
+    new MockLanguageModelV4({
+      doStream: async () => ({ stream: simulateReadableStream({ chunks: chunks as never[] }) }),
+    });
+  const ok = [
+    { type: "text-start", id: "t" },
+    { type: "text-delta", id: "t", delta: "hey" },
+    { type: "text-end", id: "t" },
+    { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
+  ];
+  const body = { messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }] };
+  const call = (model: MockLanguageModelV4, onStreamFailure: () => void) =>
+    chatRoute({
+      agent: createExampleAgent(model, new ToolRegistry()),
+      authorize: () => ({ userId: "u" }),
+    })(new Request("http://t/chat", { method: "POST", body: JSON.stringify(body) }), {
+      onStreamFailure,
+    });
+
+  it("does not fire for a good answer", async () => {
+    let n = 0;
+    const res = await call(modelWith(ok), () => void n++);
+    await res.text();
+    expect(n).toBe(0);
+  });
+
+  it("fires once when the model errors after the stream started", async () => {
+    let n = 0;
+    const res = await call(
+      modelWith([
+        { type: "text-start", id: "t" },
+        { type: "error", error: new Error("boom") },
+      ]),
+      () => void n++,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("error");
+    expect(n).toBe(1);
+  });
+
+  it("does not fire when the client aborts before any text", async () => {
+    let early = 0;
+    const slow = new MockLanguageModelV4({
+      doStream: async () => ({ stream: new ReadableStream({ start() {} }) }),
+    });
+    const res = await call(slow, () => void early++);
+    const reader = res.body!.getReader();
+    const pending = reader.read();
+    await reader.cancel();
+    await pending.catch(() => {});
+    expect(early).toBe(0);
+  });
+
+  it("does not fire for an error chunk after a tool call started", async () => {
+    let n = 0;
+    const res = await call(
+      modelWith([
+        { type: "tool-input-start", id: "c1", toolName: "write_thing" },
+        { type: "error", error: new Error("boom") },
+      ]),
+      () => void n++,
+    );
+    await res.text();
+    expect(n).toBe(0);
+  });
+});
+
 describe("resolveModel", () => {
   it("resolves a registered provider", () => {
     const model = textModel("x");

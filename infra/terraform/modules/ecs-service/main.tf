@@ -60,6 +60,13 @@ resource "aws_iam_role_policy" "task_extra" {
   policy = var.extra_task_policy_json
 }
 
+# The ADOT collector sidecar signs requests with the task role, so the role needs X-Ray write access.
+resource "aws_iam_role_policy_attachment" "xray" {
+  count      = var.enable_adot ? 1 : 0
+  role       = aws_iam_role.task.name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess"
+}
+
 resource "aws_security_group" "service" {
   name_prefix = "${local.full_name}-"
   description = "ECS tasks for ${local.full_name}"
@@ -136,6 +143,59 @@ resource "aws_lb_listener_rule" "this" {
   tags = var.tags
 }
 
+locals {
+  # Containers of one task share a network namespace in awsvpc mode, so the app reaches the sidecar on localhost.
+  adot_env = var.enable_adot ? { OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318" } : {}
+
+  adot_config = yamlencode({
+    receivers  = { otlp = { protocols = { http = { endpoint = "0.0.0.0:4318" } } } }
+    processors = { batch = {} }
+    exporters  = { awsxray = { region = data.aws_region.current.region } }
+    service = {
+      pipelines = {
+        traces = { receivers = ["otlp"], processors = ["batch"], exporters = ["awsxray"] }
+      }
+    }
+  })
+
+  app_container = {
+    name                   = var.name
+    image                  = var.image
+    essential              = true
+    readonlyRootFilesystem = false
+    portMappings           = [{ containerPort = var.container_port, protocol = "tcp" }]
+    environment            = [for k, v in merge(var.environment, local.adot_env) : { name = k, value = v }]
+    secrets                = [for k, v in var.secret_arns : { name = k, valueFrom = v }]
+    dependsOn              = var.enable_adot ? [{ containerName = "adot-collector", condition = "START" }] : []
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.this.name
+        awslogs-region        = data.aws_region.current.region
+        awslogs-stream-prefix = var.name
+      }
+    }
+  }
+
+  # Not essential: a collector failure must not take the service down. The app container stays first
+  # in the list because the deploy workflow replaces containerDefinitions[0].image.
+  adot_container = {
+    name              = "adot-collector"
+    image             = var.adot_image
+    essential         = false
+    memoryReservation = 128
+    environment       = [{ name = "AOT_CONFIG_CONTENT", value = local.adot_config }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.this.name
+        awslogs-region        = data.aws_region.current.region
+        awslogs-stream-prefix = "adot"
+      }
+    }
+  }
+}
+
 resource "aws_ecs_task_definition" "this" {
   family                   = local.full_name
   requires_compatibilities = ["FARGATE"]
@@ -150,23 +210,7 @@ resource "aws_ecs_task_definition" "this" {
     cpu_architecture        = "X86_64"
   }
 
-  container_definitions = jsonencode([{
-    name                   = var.name
-    image                  = var.image
-    essential              = true
-    readonlyRootFilesystem = false
-    portMappings           = [{ containerPort = var.container_port, protocol = "tcp" }]
-    environment            = [for k, v in var.environment : { name = k, value = v }]
-    secrets                = [for k, v in var.secret_arns : { name = k, valueFrom = v }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        awslogs-group         = aws_cloudwatch_log_group.this.name
-        awslogs-region        = data.aws_region.current.region
-        awslogs-stream-prefix = var.name
-      }
-    }
-  }])
+  container_definitions = jsonencode(concat([local.app_container], var.enable_adot ? [local.adot_container] : []))
 
   tags = var.tags
 }

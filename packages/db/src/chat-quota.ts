@@ -15,6 +15,8 @@ export interface ChatQuotaResult {
   limit: number;
   used: number;
   planId: string;
+  /** UTC day the message was counted against. Pass it to `refundChatQuota`. */
+  day: string;
 }
 
 /** The plan with the highest limit among the user's organizations that have an active subscription. */
@@ -53,17 +55,16 @@ export async function consumeChatQuota(
       setWhere: sql`${chatUsage.count} < ${limit}`,
     })
     .returning({ count: chatUsage.count });
-  if (updated.length > 0) return { allowed: true, limit, used: updated[0]!.count, planId };
-  return { allowed: false, limit, used: limit, planId };
+  if (updated.length > 0) return { allowed: true, limit, used: updated[0]!.count, planId, day };
+  return { allowed: false, limit, used: limit, planId, day };
 }
 
-/** Give back one message, for a request that failed before it produced an answer. */
-export async function refundChatQuota(
-  db: AnyDatabase,
-  userId: string,
-  now: Date = new Date(),
-): Promise<void> {
-  const day = now.toISOString().slice(0, 10);
+/**
+ * Give back one message, for a request that failed before it produced an answer. `day` is the
+ * day the message was counted on (`ChatQuotaResult.day`), so a refund after UTC midnight does not
+ * take a message off the new day.
+ */
+export async function refundChatQuota(db: AnyDatabase, userId: string, day: string): Promise<void> {
   await db
     .update(chatUsage)
     .set({ count: sql`${chatUsage.count} - 1` })

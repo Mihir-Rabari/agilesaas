@@ -5,3 +5,5 @@ dist
 .claude
 .kiro
 apps/admin/tsconfig.json
+test-results
+playwright-report

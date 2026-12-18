@@ -12,7 +12,7 @@ export interface OrgContext {
 export const WRITE_ROLES = ["owner", "admin"] as const;
 
 /** Better Auth stores several roles as one comma-separated string. */
-function hasRole(role: string, allowed: readonly string[]): boolean {
+export function hasRole(role: string, allowed: readonly string[]): boolean {
   return role.split(",").some((r) => allowed.includes(r.trim()));
 }
 

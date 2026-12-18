@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-001",
+  "type": "fix",
+  "description": "Baseline and correctness gaps: billing org tie, PGlite default-concurrency timeout, invoice retry proof, startup console-mail refusal, chat quota refund fixes",
+  "status": "completed",
+  "steps": [
+    "pnpm install; run the verification chain and record the baseline",
+    "Billing: add org id to the payments order row (generate migration with pnpm db:generate) and Razorpay order notes in apps/web payments order route; webhook/verify activates that org, not the oldest",
+    "Find root cause of the packages/crm PGlite hook timeout under default turbo concurrency (e.g. per-test PGlite creation); share one instance per file in beforeAll; make default pnpm test reliable (try several default runs)",
+    "Prove InvoiceService unique-conflict retry: deterministic injected conflict unit test on PGlite and a parallel-create test in packages/db/smoke suite on real Postgres",
+    "Move production console-mail refusal to startup (env validation in @agilesaas/config or Next instrumentation boot check) with a test",
+    "Chat quota: refund when failure occurs after stream starts (onError/abort), refund against the day the message was counted (UTC day captured at charge time), add route-level tests"
+  ],
+  "acceptance_criteria": [
+    "Payment for a non-oldest active org activates that org (tested)",
+    "pnpm test passes with default concurrency 3 consecutive times",
+    "Retry path is executed by a test",
+    "App refuses to start with MAIL_PROVIDER=console in production",
+    "Chat refund tests pass for stream error and midnight straddle"
+  ],
+  "verification": [
+    "Run the verification chain from context.json for touched areas; commit with a conventional message"
+  ],
+  "blocked_reason": null,
+  "findings": "Baseline default `pnpm test` failed: crm hook timed out at 30s (explicit 30_000 in test file overrode config 60s) with many PGlite boots under turbo concurrency. Fixed by 60s hook overrides plus one PGlite per file with new createTestDb().reset() (db billing/bootstrap-admin, web webhook, admin fresh-user). 3 forced default turbo test runs passed (~17s each). Billing: payments.organization_id already existed, so no migration; order route now uses resolveOrg and requires owner/admin (403 otherwise), stores org and sends organizationId in notes; webhook fallback reads notes.organizationId. Invoice retry: PGlite trigger-injected 23505 tests in packages/erp/test/erp.test.ts; parallel-create smoke test put in packages/erp/smoke (not packages/db/smoke) because db cannot depend on erp; added erp test:smoke script and smoke.yml step; not run on real Postgres. Console mail: apps/web/src/instrumentation.ts register() calls assertProductionMail, skipped in phase-production-build; next build passed; real next start not run; admin app has no such check. Chat: ChatQuotaResult.day, refundChatQuota(db,userId,day) signature change, chatRoute onStreamFailure hook (error chunk, stream throw, cancel before text), route-level tests in apps/web/test/chat-refund.test.ts. Verification run: lint, typecheck, test, build, prettier --check, audit:policy all passed. docs/status.md updated."
+}

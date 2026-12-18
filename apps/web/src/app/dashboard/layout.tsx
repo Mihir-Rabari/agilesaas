@@ -16,6 +16,7 @@ const nav = [
   { href: "/dashboard/connections", label: "Connections" },
   { href: "/dashboard/crm", label: "CRM" },
   { href: "/dashboard/invoices", label: "Invoices" },
+  { href: "/dashboard/inventory", label: "Inventory" },
 ];
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {

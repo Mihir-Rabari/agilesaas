@@ -50,7 +50,7 @@ Each app is its own container, service, target group and listener rule. A reques
 | redis        | Encrypted ElastiCache replication group                                                      |
 | secrets      | Secrets Manager entries, empty shells for manual values plus Terraform-managed ones          |
 | waf          | WAFv2 ACL with managed rule groups, IP rate rule, webhook rate rule                          |
-| monitoring   | SNS topic, CPU, 5xx, unhealthy host and RDS alarms, dashboard                                |
+| monitoring   | SNS topic, alarms for ECS, ALB, RDS, Redis, WAF and error logs, per-service dashboards       |
 | cloudfront   | Optional distribution in front of the ALB                                                    |
 | bootstrap    | State bucket, lock table, GitHub OIDC provider and deploy role (run once, local state)       |
 

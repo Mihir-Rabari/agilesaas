@@ -10,3 +10,8 @@ output "redis_url" {
 output "security_group_id" {
   value = aws_security_group.redis.id
 }
+
+output "node_ids" {
+  description = "CloudWatch CacheClusterId of each node (<name>-001, <name>-002, ...). Computed from num_cache_clusters so it is known at plan time."
+  value       = [for i in range(var.num_cache_clusters) : format("%s-%03d", var.name, i + 1)]
+}

@@ -1,4 +1,4 @@
-import { member, payments, subscriptions, user } from "@agilesaas/db";
+import { member, organization, payments, subscriptions, user } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,8 @@ import { signRazorpayWebhookForTest } from "./helpers";
 const SECRET = "whsec_test";
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let sessionUser: { id: string; name: string } | null;
+let orderSeq = 0;
+let activeOrg: string | null = null;
 
 vi.mock("@agilesaas/config", async (orig) => ({
   ...(await orig<typeof import("@agilesaas/config")>()),
@@ -25,7 +27,7 @@ vi.mock("@/lib/server", async () => {
     getPayments: () => ({
       ...provider,
       createOrder: async (i: { amountMinor: number; currency: string }) => ({
-        id: "order_1",
+        id: `order_${++orderSeq}`,
         amountMinor: i.amountMinor,
         currency: i.currency,
       }),
@@ -33,7 +35,8 @@ vi.mock("@/lib/server", async () => {
     }),
     getDb: () => ({ db: t.db }),
     getAudit: () => ({ log: async () => {} }),
-    getSession: async () => (sessionUser ? { user: sessionUser, session: {} } : null),
+    getSession: async () =>
+      sessionUser ? { user: sessionUser, session: { activeOrganizationId: activeOrg } } : null,
     rateLimit: async () => null,
     clientIp: () => undefined,
   };
@@ -44,6 +47,7 @@ beforeAll(async () => {
   await t.db.insert(user).values([
     { id: "noorg", name: "No Org", email: "noorg@example.com" },
     { id: "quota", name: "Quota", email: "quota@example.com" },
+    { id: "multi", name: "Multi", email: "multi@example.com" },
   ]);
 }, 60_000);
 afterAll(async () => {
@@ -115,5 +119,84 @@ describe("POST /api/chat quota", () => {
     const { POST } = await import("../src/app/api/chat/route");
     const res = await POST(new Request("http://t/api/chat", { method: "POST", body: "{}" }));
     expect(res.status).toBe(401);
+  });
+});
+
+describe("payment for a user in several organizations", () => {
+  it("activates the active organization, not the oldest", async () => {
+    const oldest = crypto.randomUUID();
+    const active = crypto.randomUUID();
+    await t.db.insert(organization).values([
+      { id: oldest, name: "Oldest", slug: oldest },
+      { id: active, name: "Active", slug: active },
+    ]);
+    await t.db.insert(member).values([
+      {
+        id: "mm1",
+        organizationId: oldest,
+        userId: "multi",
+        role: "owner",
+        createdAt: new Date(1000),
+      },
+      {
+        id: "mm2",
+        organizationId: active,
+        userId: "multi",
+        role: "owner",
+        createdAt: new Date(2000),
+      },
+    ]);
+    sessionUser = { id: "multi", name: "Multi" };
+    activeOrg = active;
+    const { POST: order } = await import("../src/app/api/payments/order/route");
+    const res = await order(
+      new Request("http://t/api/payments/order", {
+        method: "POST",
+        body: JSON.stringify({ planId: "starter" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const [row] = await t.db.select().from(payments).where(eq(payments.userId, "multi"));
+    expect(row?.organizationId).toBe(active);
+
+    const raw = JSON.stringify({
+      event: "payment.captured",
+      payload: {
+        payment: {
+          entity: {
+            id: "pay_2",
+            order_id: "order_2",
+            amount: 100,
+            currency: "INR",
+            notes: { userId: "multi", organizationId: active, planId: "starter" },
+          },
+        },
+      },
+    });
+    const { POST: hook } = await import("../src/app/api/payments/webhook/route");
+    const wh = await hook(
+      new Request("http://t/api/payments/webhook", {
+        method: "POST",
+        body: raw,
+        headers: { "x-razorpay-signature": signRazorpayWebhookForTest(raw, SECRET) },
+      }),
+    );
+    expect(wh.status).toBe(200);
+    const subs = await t.db.select().from(subscriptions);
+    expect(subs.filter((x) => x.organizationId === active)).toHaveLength(1);
+    expect(subs.filter((x) => x.organizationId === oldest)).toHaveLength(0);
+  });
+
+  it("rejects an organization the user cannot buy for", async () => {
+    sessionUser = { id: "multi", name: "Multi" };
+    activeOrg = t.orgId;
+    const { POST: order } = await import("../src/app/api/payments/order/route");
+    const res = await order(
+      new Request("http://t/api/payments/order", {
+        method: "POST",
+        body: JSON.stringify({ planId: "starter" }),
+      }),
+    );
+    expect(res.status).toBe(403);
   });
 });

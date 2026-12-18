@@ -11,6 +11,12 @@ allowBuilds:
   protobufjs: false
   posthog-js: false
 
+# Playwright 1.66.1 is newer than the minimum release age. Pinned exactly, remove once it ages in.
+minimumReleaseAgeExclude:
+  - "@playwright/test@1.66.1"
+  - playwright-core@1.66.1
+  - playwright@1.66.1
+
 # better-auth auto-installs drizzle-kit as a peer. drizzle-kit 0.31 pulls @esbuild-kit/core-utils,
 # which pins esbuild 0.18 (GHSA-67mh-4wv8-2f99). Use a patched esbuild for that dev-time loader.
 overrides:

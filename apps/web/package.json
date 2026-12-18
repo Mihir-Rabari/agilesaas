@@ -19,6 +19,7 @@
     "@agilesaas/erp": "workspace:*",
     "@agilesaas/integrations": "workspace:*",
     "@agilesaas/payments": "workspace:*",
+    "@agilesaas/observability": "workspace:*",
     "@agilesaas/security": "workspace:*",
     "@agilesaas/ui": "workspace:*",
     "@ai-sdk/react": "^4.0.206",

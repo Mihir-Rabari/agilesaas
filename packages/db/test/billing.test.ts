@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { applyBillingEvent, markOrderVerified, recordOrder } from "../src/billing";
 import { member, payments, subscriptions, user, webhookEvents } from "../src/schema";
 import { createTestDb } from "../src/testing";
@@ -7,12 +7,16 @@ import { createTestDb } from "../src/testing";
 type T = Awaited<ReturnType<typeof createTestDb>>;
 let t: T;
 
-beforeEach(async () => {
+beforeAll(async () => {
   t = await createTestDb();
+}, 60_000);
+afterAll(() => t.close());
+
+beforeEach(async () => {
+  await t.reset();
   await t.db.insert(user).values({ id: "u1", name: "U", email: "u@example.com" });
   await t.db.insert(member).values({ id: "m1", organizationId: t.orgId, userId: "u1" });
 });
-afterEach(() => t.close());
 
 const captured = {
   type: "payment.captured",

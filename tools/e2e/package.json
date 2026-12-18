@@ -1,0 +1,17 @@
+{
+  "name": "@agilesaas/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "install:browser": "playwright install --with-deps chromium",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "otpauth": "9.6.0",
+    "pg": "^8.13.0",
+    "@types/pg": "^8.11.0"
+  }
+}

@@ -1,6 +1,7 @@
 name: Deploy
 
-# Builds images, pushes them to ECR and rolls out ECS services.
+# Builds images, pushes them to ECR, runs database migrations as a one-off ECS task and then rolls out
+# the ECS services. A failed migration fails the run before any service is touched.
 # Authenticates to AWS with GitHub OIDC. No static AWS keys are stored.
 # Required repository variables: AWS_REGION, AWS_DEPLOY_ROLE_ARN (output of infra/terraform/bootstrap).
 on:
@@ -17,6 +18,8 @@ on:
     types: [completed]
     branches: [main]
 
+# Migrations run while the old version still serves traffic, so every migration must stay compatible
+# with the previous release (add before use, remove after the code stopped using it).
 concurrency:
   group: deploy-${{ github.event.inputs.environment || 'dev' }}
   cancel-in-progress: false
@@ -26,20 +29,21 @@ permissions:
   contents: read
 
 jobs:
-  deploy:
+  # Build and push every image, including the migrator. Nothing in AWS changes yet.
+  build:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment || 'dev' }}
     env:
-      DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
       IMAGE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         app:
           - { name: web, dockerfile: apps/web/Dockerfile }
           - { name: admin, dockerfile: apps/admin/Dockerfile }
           - { name: mcp, dockerfile: apps/mcp-server/Dockerfile }
+          - { name: migrate, dockerfile: packages/db/Dockerfile }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,14 +64,114 @@ jobs:
           IMAGE="$REGISTRY/agilesaas/${{ matrix.app.name }}:${IMAGE_SHA}"
           docker build -f "${{ matrix.app.dockerfile }}" -t "$IMAGE" .
           docker push "$IMAGE"
-          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+  # Run `pnpm db:migrate` as the migrator role. The job fails, and the services are not rolled, when
+  # the task cannot start, does not finish in 10 minutes, or exits with anything but 0.
+  migrate:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    env:
+      DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
+      IMAGE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Run migration task
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          IMAGE="$REGISTRY/agilesaas/migrate:${IMAGE_SHA}"
+          FAMILY="${DEPLOY_ENV}-migrate"
+          CLUSTER="agilesaas-${DEPLOY_ENV}"
+
+          # New task definition revision that points at the image built for this commit.
+          aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > td.json
+          jq --arg image "$IMAGE" '
+            .containerDefinitions[0].image = $image
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+          ' td.json > td-new.json
+          TD_ARN=$(aws ecs register-task-definition --cli-input-json file://td-new.json --query taskDefinition.taskDefinitionArn --output text)
+
+          # Reuse the web service subnets. The migration task has its own security group.
+          SUBNETS=$(aws ecs describe-services --cluster "$CLUSTER" --services web \
+            --query 'services[0].networkConfiguration.awsvpcConfiguration.subnets' --output json | jq -r 'join(",")')
+          SG_VPC=$(aws ec2 describe-subnets --subnet-ids $(echo "$SUBNETS" | tr ',' ' ') \
+            --query 'Subnets[0].VpcId' --output text)
+          SG=$(aws ec2 describe-security-groups \
+            --filters "Name=tag:Name,Values=${FAMILY}" "Name=vpc-id,Values=${SG_VPC}" \
+            --query 'SecurityGroups[0].GroupId' --output text)
+          if [ -z "$SUBNETS" ] || [ "$SG" = "None" ] || [ -z "$SG" ]; then
+            echo "::error::Could not find subnets or the ${FAMILY} security group. Has terraform apply run for ${DEPLOY_ENV}?"
+            exit 1
+          fi
+
+          RUN=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE --task-definition "$TD_ARN" \
+            --network-configuration "awsvpcConfiguration={subnets=[${SUBNETS}],securityGroups=[${SG}],assignPublicIp=DISABLED}" \
+            --output json)
+          if [ "$(echo "$RUN" | jq '.failures | length')" != "0" ]; then
+            echo "::error::run-task failed: $(echo "$RUN" | jq -c '.failures')"
+            exit 1
+          fi
+          TASK_ARN=$(echo "$RUN" | jq -r '.tasks[0].taskArn')
+          echo "migration task started: $TASK_ARN"
+
+          # The waiter polls every 6 seconds for up to 100 attempts (10 minutes) and exits nonzero on
+          # timeout. Stop the task then, so a retried deploy cannot run two migrators at once.
+          if ! aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"; then
+            aws ecs stop-task --cluster "$CLUSTER" --task "$TASK_ARN" --reason "deploy migration timed out" > /dev/null || true
+            echo "::error::Migration did not finish within 10 minutes and the task was stopped. Services were not rolled."
+            exit 1
+          fi
+
+          RESULT=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" --output json)
+          EXIT_CODE=$(echo "$RESULT" | jq -r '.tasks[0].containers[] | select(.name == "migrate") | .exitCode // "none"')
+          REASON=$(echo "$RESULT" | jq -r '.tasks[0].stoppedReason // "unknown"')
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "::error::Migration failed (exit code ${EXIT_CODE}, reason: ${REASON}). See CloudWatch log group /ecs/${FAMILY}. Services were not rolled."
+            exit 1
+          fi
+          echo "migrations applied"
+
+  roll:
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    env:
+      DEPLOY_ENV: ${{ github.event.inputs.environment || 'dev' }}
+      IMAGE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [web, admin, mcp]
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
       - name: Roll out ECS service
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          FAMILY="${DEPLOY_ENV}-${{ matrix.app.name }}"
+          set -euo pipefail
+          IMAGE="$REGISTRY/agilesaas/${{ matrix.app }}:${IMAGE_SHA}"
+          FAMILY="${DEPLOY_ENV}-${{ matrix.app }}"
           CLUSTER="agilesaas-${DEPLOY_ENV}"
-          SERVICE="${{ matrix.app.name }}"
+          SERVICE="${{ matrix.app }}"
           aws ecs describe-task-definition --task-definition "$FAMILY" --query taskDefinition > td.json
+          # containerDefinitions[0] is the app container. The ADOT collector sidecar, when present, comes after it.
           jq --arg image "$IMAGE" '
             .containerDefinitions[0].image = $image
             | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)

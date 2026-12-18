@@ -22,14 +22,11 @@ afterAll(async () => {
 
 describe("consumeChatQuota", () => {
   it("gives a message back on refund and never goes below zero", async () => {
-    await consumeChatQuota(t.db, "new1");
+    const { day } = await consumeChatQuota(t.db, "new1");
     expect((await consumeChatQuota(t.db, "new1")).used).toBe(2);
-    await refundChatQuota(t.db, "new1");
+    await refundChatQuota(t.db, "new1", day);
     expect((await consumeChatQuota(t.db, "new1")).used).toBe(2);
-    await refundChatQuota(t.db, "new1");
-    await refundChatQuota(t.db, "new1");
-    await refundChatQuota(t.db, "new1");
-    await refundChatQuota(t.db, "new1");
+    for (let i = 0; i < 4; i++) await refundChatQuota(t.db, "new1", day);
     expect((await consumeChatQuota(t.db, "new1")).used).toBe(1);
   });
 
@@ -51,6 +48,20 @@ describe("consumeChatQuota", () => {
   it("resets on the next UTC day", async () => {
     const tomorrow = new Date(Date.now() + 24 * 3600 * 1000);
     expect((await consumeChatQuota(t.db, "free1", tomorrow)).allowed).toBe(true);
+  });
+});
+
+describe("refund across UTC midnight", () => {
+  it("refunds the day the message was counted, not the current day", async () => {
+    await t.db.insert(user).values({ id: "mid1", name: "m", email: "mid1@example.com" });
+    const before = new Date("2030-01-01T23:59:59.000Z");
+    const after = new Date("2030-01-02T00:00:01.000Z");
+    const counted = await consumeChatQuota(t.db, "mid1", before);
+    expect(counted.day).toBe("2030-01-01");
+    await consumeChatQuota(t.db, "mid1", after);
+    await refundChatQuota(t.db, "mid1", counted.day);
+    expect((await consumeChatQuota(t.db, "mid1", after)).used).toBe(2);
+    expect((await consumeChatQuota(t.db, "mid1", before)).used).toBe(1);
   });
 });
 

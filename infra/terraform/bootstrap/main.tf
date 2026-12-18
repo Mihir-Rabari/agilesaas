@@ -141,6 +141,14 @@ data "aws_iam_policy_document" "deploy" {
       "ecs:DescribeTaskDefinition",
       "ecs:RegisterTaskDefinition",
       "ecs:UpdateService",
+      # Migration step: start the one-off task, wait for it and read its exit code.
+      "ecs:RunTask",
+      "ecs:DescribeTasks",
+      # Stop the migration task when the wait times out.
+      "ecs:StopTask",
+      # Find the migration task security group by Name tag inside the service VPC.
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
     ]
     resources = ["*"]
   }

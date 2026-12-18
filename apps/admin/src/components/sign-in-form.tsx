@@ -5,6 +5,7 @@ import { createAuthClient } from "better-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button, Input, Label } from "@agilesaas/ui";
+import { TwoFactorStep, verifyCode, type CodeKind } from "./two-factor-step";
 
 const authClient = createAuthClient({ plugins: [twoFactorClient()] });
 
@@ -12,13 +13,20 @@ export function SignInForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [needsCode, setNeedsCode] = useState(false);
+  const [kind, setKind] = useState<CodeKind>("totp");
+  const [busy, setBusy] = useState(false);
 
   async function onVerify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    const code = String(new FormData(e.currentTarget).get("code")).trim();
-    const { error } = await authClient.twoFactor.verifyTotp({ code });
-    if (error) return setError(error.message ?? "Invalid code");
+    setBusy(true);
+    const message = await verifyCode(
+      authClient,
+      kind,
+      String(new FormData(e.currentTarget).get("code")),
+    );
+    setBusy(false);
+    if (message) return setError(message);
     router.push("/");
     router.refresh();
   }
@@ -41,20 +49,16 @@ export function SignInForm() {
 
   if (needsCode) {
     return (
-      <form onSubmit={onVerify} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="code">Authenticator code</Label>
-          <Input id="code" name="code" inputMode="numeric" required autoComplete="one-time-code" />
-        </div>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <Button type="submit" className="w-full">
-          Verify
-        </Button>
-      </form>
+      <TwoFactorStep
+        kind={kind}
+        error={error}
+        busy={busy}
+        onSubmit={onVerify}
+        onSwitch={() => {
+          setError(null);
+          setKind(kind === "totp" ? "backup" : "totp");
+        }}
+      />
     );
   }
 

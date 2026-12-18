@@ -32,7 +32,8 @@ locals {
   }
 
   # Secrets whose values you set with `aws secretsmanager put-secret-value` after the first apply.
-  external_secret_names = [
+  # SMTP_URL holds a password, so it exists only when mail_provider is smtp.
+  external_secret_names = concat([
     "BETTER_AUTH_SECRET",
     "ADMIN_AUTH_SECRET",
     "RAZORPAY_KEY_SECRET",
@@ -41,9 +42,24 @@ locals {
     "POSTHOG_KEY",
     "GOOGLE_CLIENT_SECRET",
     "GITHUB_CLIENT_SECRET",
-  ]
+  ], local.use_smtp ? ["SMTP_URL"] : [])
 
-  common_env = {
+  use_ses  = var.mail_provider == "ses"
+  use_smtp = var.mail_provider == "smtp"
+
+  # Every service validates the same schema (packages/config), so the flags go to all of them and the
+  # admin feature-flags page shows the real state. RAZORPAY_KEY_ID is public and goes with them.
+  feature_env = {
+    FEATURE_SOCIAL_LOGIN  = tostring(var.features.social_login)
+    FEATURE_ORGANIZATIONS = tostring(var.features.organizations)
+    FEATURE_MFA           = tostring(var.features.mfa)
+    FEATURE_PASSKEY       = tostring(var.features.passkey)
+    FEATURE_MCP           = tostring(var.features.mcp)
+    FEATURE_PAYMENTS      = tostring(var.features.payments)
+    FEATURE_AI            = tostring(var.features.ai)
+  }
+
+  common_env = merge(local.feature_env, var.razorpay_key_id == "" ? {} : { RAZORPAY_KEY_ID = var.razorpay_key_id }, {
     NODE_ENV         = "production"
     LOG_LEVEL        = "info"
     AWS_REGION       = var.region
@@ -51,16 +67,42 @@ locals {
     AI_MODEL         = var.ai_model
     RATE_LIMIT_STORE = "redis"
     REDIS_URL        = module.redis.redis_url
+  })
+
+  # Only the web app sends mail.
+  mail_env = {
+    MAIL_PROVIDER    = var.mail_provider
+    MAIL_FROM        = var.mail_from
+    CONTACT_TO_EMAIL = var.contact_to_email
   }
 
+  bedrock_statements = [{
+    Effect   = "Allow"
+    Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    Resource = "*"
+  }]
+
+  # SES: one identity, and only when the From address is exactly MAIL_FROM. SES also checks the
+  # recipient identities while the account is in the SES sandbox, see docs/launch-checklist.md section 7.
+  ses_statements = local.use_ses ? [{
+    Effect    = "Allow"
+    Action    = ["ses:SendEmail"]
+    Resource  = var.ses_identity_arn
+    Condition = { StringEquals = { "ses:FromAddress" = var.mail_from } }
+  }] : []
+
   bedrock_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
-      Resource = "*"
-    }]
+    Version   = "2012-10-17"
+    Statement = local.bedrock_statements
   })
+
+  web_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = concat(local.bedrock_statements, local.ses_statements)
+  })
+
+  # RAZORPAY_KEY_SECRET is validated wherever FEATURE_PAYMENTS is true, so admin and mcp get it only then.
+  payments_secret = var.features.payments ? { RAZORPAY_KEY_SECRET = module.secrets.arns["RAZORPAY_KEY_SECRET"] } : {}
 
   # Secrets every service receives. ARNs are resolved from the secrets module.
   common_secrets = {
@@ -73,6 +115,24 @@ locals {
   }
 }
 
+# Fails `terraform plan` on a production configuration the apps would refuse to start with.
+resource "terraform_data" "config_checks" {
+  lifecycle {
+    precondition {
+      condition     = var.mail_from != "" && var.contact_to_email != ""
+      error_message = "mail_from and contact_to_email are required. The web app refuses MAIL_PROVIDER=console in production."
+    }
+    precondition {
+      condition     = !local.use_ses || can(regex("^arn:aws[a-z-]*:ses:${var.region}:[0-9]{12}:identity/.+$", var.ses_identity_arn))
+      error_message = "mail_provider ses requires ses_identity_arn, an SES identity ARN in region ${var.region} (SES sends from the service region)."
+    }
+    precondition {
+      condition     = !var.features.payments || var.razorpay_key_id != ""
+      error_message = "features.payments requires razorpay_key_id (the apps refuse FEATURE_PAYMENTS without it)."
+    }
+  }
+}
+
 module "network" {
   source             = "../../modules/network"
   name               = local.name
@@ -80,9 +140,10 @@ module "network" {
   single_nat_gateway = var.single_nat_gateway
 }
 
+# One repository per app plus "migrate", the image of the one-off migration task.
 module "ecr" {
   source   = "../../modules/ecr"
-  for_each = local.apps
+  for_each = toset(concat(keys(local.apps), ["migrate"]))
   name     = "${var.project}/${each.key}"
 }
 
@@ -123,7 +184,7 @@ module "database" {
   name                       = local.name
   vpc_id                     = module.network.vpc_id
   db_subnet_group_name       = module.network.database_subnet_group_name
-  allowed_security_group_ids = [module.svc_web.security_group_id, module.svc_admin.security_group_id, module.svc_mcp.security_group_id]
+  allowed_security_group_ids = [module.svc_web.security_group_id, module.svc_admin.security_group_id, module.svc_mcp.security_group_id, module.migrate.security_group_id]
   instance_class             = var.db_instance_class
   multi_az                   = var.db_multi_az
   deletion_protection        = var.db_deletion_protection
@@ -165,8 +226,9 @@ module "svc_web" {
   max_capacity           = var.service_max_count
   desired_count          = var.service_min_count
   log_retention_days     = var.log_retention_days
-  extra_task_policy_json = local.bedrock_policy
-  environment = merge(local.common_env, {
+  enable_adot            = var.enable_tracing
+  extra_task_policy_json = local.web_policy
+  environment = merge(local.common_env, local.mail_env, {
     APP_URL              = "${local.scheme}://${local.apps.web.host}"
     BETTER_AUTH_URL      = "${local.scheme}://${local.apps.web.host}"
     NEXT_PUBLIC_SITE_URL = "${local.scheme}://${local.apps.web.host}"
@@ -176,7 +238,7 @@ module "svc_web" {
   })
   secret_arns = merge(local.common_secrets, {
     RAZORPAY_WEBHOOK_SECRET = module.secrets.arns["RAZORPAY_WEBHOOK_SECRET"]
-  })
+  }, local.use_smtp ? { SMTP_URL = module.secrets.arns["SMTP_URL"] } : {})
 }
 
 module "svc_admin" {
@@ -201,6 +263,7 @@ module "svc_admin" {
   max_capacity           = 2
   desired_count          = 1
   log_retention_days     = var.log_retention_days
+  enable_adot            = var.enable_tracing
   environment = merge(local.common_env, {
     ADMIN_URL          = "${local.scheme}://${local.apps.admin.host}"
     ADMIN_EMAILS       = join(",", var.admin_emails)
@@ -209,10 +272,10 @@ module "svc_admin" {
     SERVICE_NAME       = "admin"
     TRUSTED_PROXY_HOPS = "1"
   })
-  secret_arns = {
+  secret_arns = merge({
     DATABASE_URL      = module.secrets.arns["DATABASE_URL"]
     ADMIN_AUTH_SECRET = module.secrets.arns["ADMIN_AUTH_SECRET"]
-  }
+  }, local.payments_secret)
 }
 
 module "svc_mcp" {
@@ -236,6 +299,7 @@ module "svc_mcp" {
   max_capacity           = var.service_max_count
   desired_count          = var.service_min_count
   log_retention_days     = var.log_retention_days
+  enable_adot            = var.enable_tracing
   extra_task_policy_json = local.bedrock_policy
   environment = merge(local.common_env, {
     MCP_PORT           = tostring(local.apps.mcp.port)
@@ -244,9 +308,27 @@ module "svc_mcp" {
     SERVICE_NAME       = "mcp-server"
     TRUSTED_PROXY_HOPS = "1"
   })
-  secret_arns = {
+  secret_arns = merge({
     DATABASE_URL       = module.secrets.arns["DATABASE_URL"]
     BETTER_AUTH_SECRET = module.secrets.arns["BETTER_AUTH_SECRET"]
+  }, local.payments_secret)
+}
+
+# One-off migration task. The deploy workflow runs it before it rolls any service. See docs/monitoring.md
+# and .github/workflows/deploy.yml.
+module "migrate" {
+  source             = "../../modules/migration-task"
+  name               = "${var.environment}-migrate"
+  vpc_id             = module.network.vpc_id
+  image              = "${module.ecr["migrate"].repository_url}:${var.image_tag}"
+  log_retention_days = var.log_retention_days
+  environment = {
+    NODE_ENV    = "production"
+    APP_DB_ROLE = module.database.app_username
+  }
+  secret_arns = {
+    MIGRATION_DATABASE_URL = module.secrets.arns["MIGRATION_DATABASE_URL"]
+    APP_DB_PASSWORD        = module.secrets.arns["APP_DB_PASSWORD"]
   }
 }
 
@@ -257,18 +339,23 @@ module "monitoring" {
   cluster_name           = module.cluster.cluster_name
   alb_arn_suffix         = module.alb.arn_suffix
   db_instance_identifier = module.database.identifier
+  redis_node_ids         = module.redis.node_ids
+  waf_web_acl_name       = module.waf.web_acl_name
   services = {
     web = {
       service_name            = module.svc_web.service_name
       target_group_arn_suffix = module.svc_web.target_group_arn_suffix
+      log_group_name          = module.svc_web.log_group_name
     }
     admin = {
       service_name            = module.svc_admin.service_name
       target_group_arn_suffix = module.svc_admin.target_group_arn_suffix
+      log_group_name          = module.svc_admin.log_group_name
     }
     mcp = {
       service_name            = module.svc_mcp.service_name
       target_group_arn_suffix = module.svc_mcp.target_group_arn_suffix
+      log_group_name          = module.svc_mcp.log_group_name
     }
   }
 }
