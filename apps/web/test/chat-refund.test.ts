@@ -90,7 +90,7 @@ describe("POST /api/chat quota refund", () => {
     expect(await used(today())).toBe(0);
   });
 
-  it("refunds when the client leaves before any text arrives", async () => {
+  it("keeps the count when the client leaves before any text arrives", async () => {
     model = new MockLanguageModelV4({
       doStream: async () => ({ stream: new ReadableStream({ start() {} }) }),
     });
@@ -99,7 +99,7 @@ describe("POST /api/chat quota refund", () => {
     const pending = reader.read().catch(() => {});
     await reader.cancel();
     await pending;
-    expect(await used(today())).toBe(0);
+    expect(await used(today())).toBe(1);
   });
 
   it("refunds the day the message was counted when the stream fails after UTC midnight", async () => {

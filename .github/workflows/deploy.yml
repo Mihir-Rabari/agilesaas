@@ -66,7 +66,7 @@ jobs:
           docker push "$IMAGE"
 
   # Run `pnpm db:migrate` as the migrator role. The job fails, and the services are not rolled, when
-  # the task cannot start, does not finish in 15 minutes, or exits with anything but 0.
+  # the task cannot start, does not finish in 10 minutes, or exits with anything but 0.
   migrate:
     needs: build
     runs-on: ubuntu-latest
@@ -104,7 +104,10 @@ jobs:
           # Reuse the web service subnets. The migration task has its own security group.
           SUBNETS=$(aws ecs describe-services --cluster "$CLUSTER" --services web \
             --query 'services[0].networkConfiguration.awsvpcConfiguration.subnets' --output json | jq -r 'join(",")')
-          SG=$(aws ec2 describe-security-groups --filters "Name=tag:Name,Values=${FAMILY}" \
+          SG_VPC=$(aws ec2 describe-subnets --subnet-ids $(echo "$SUBNETS" | tr ',' ' ') \
+            --query 'Subnets[0].VpcId' --output text)
+          SG=$(aws ec2 describe-security-groups \
+            --filters "Name=tag:Name,Values=${FAMILY}" "Name=vpc-id,Values=${SG_VPC}" \
             --query 'SecurityGroups[0].GroupId' --output text)
           if [ -z "$SUBNETS" ] || [ "$SG" = "None" ] || [ -z "$SG" ]; then
             echo "::error::Could not find subnets or the ${FAMILY} security group. Has terraform apply run for ${DEPLOY_ENV}?"
@@ -121,8 +124,13 @@ jobs:
           TASK_ARN=$(echo "$RUN" | jq -r '.tasks[0].taskArn')
           echo "migration task started: $TASK_ARN"
 
-          # The waiter polls every 6 seconds for up to 100 attempts and exits nonzero on timeout.
-          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+          # The waiter polls every 6 seconds for up to 100 attempts (10 minutes) and exits nonzero on
+          # timeout. Stop the task then, so a retried deploy cannot run two migrators at once.
+          if ! aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"; then
+            aws ecs stop-task --cluster "$CLUSTER" --task "$TASK_ARN" --reason "deploy migration timed out" > /dev/null || true
+            echo "::error::Migration did not finish within 10 minutes and the task was stopped. Services were not rolled."
+            exit 1
+          fi
 
           RESULT=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" --output json)
           EXIT_CODE=$(echo "$RESULT" | jq -r '.tasks[0].containers[] | select(.name == "migrate") | .exitCode // "none"')

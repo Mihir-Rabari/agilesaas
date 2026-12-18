@@ -1,5 +1,5 @@
 import { schema, type AnyDatabase } from "@agilesaas/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { LedgerService } from "./ledger";
 import { fromMinor, toMinor } from "./money";
@@ -48,7 +48,11 @@ export const INVOICE_ACCOUNTS = {
   receivable: { code: "1100", name: "Accounts receivable", type: "asset" },
   revenue: { code: "4000", name: "Sales revenue", type: "revenue" },
   taxPayable: { code: "2100", name: "Tax payable", type: "liability" },
+  cash: { code: "1000", name: "Cash and bank", type: "asset" },
 } as const;
+
+/** Reference on the posting made when an invoice is paid. The creation posting uses the bare id. */
+export const paymentReference = (invoiceId: string) => `${invoiceId}:payment`;
 
 const NUMBER_INDEX = "erp_invoices_org_number_idx";
 const MAX_NUMBER_ATTEMPTS = 5;
@@ -163,8 +167,9 @@ export class InvoiceService {
   }
 
   /**
-   * Moves an invoice along draft -> issued -> paid, or to void from draft or issued. Voiding
-   * posts a reversing ledger entry for the invoice posting in the same transaction. Returns null
+   * Moves an invoice along draft -> issued -> paid, or to void from draft or issued. Paying
+   * posts debit cash, credit receivable for the total, and voiding posts a reversing ledger entry
+   * for the invoice posting, both in the same transaction as the status change. Returns null
    * when the invoice is not in this organization. Throws on a move the status graph forbids.
    */
   async transition(orgId: string, id: string, to: InvoiceStatus) {
@@ -190,8 +195,33 @@ export class InvoiceService {
         const [posting] = await tx
           .select({ id: ledgerEntries.id })
           .from(ledgerEntries)
-          .where(and(eq(ledgerEntries.organizationId, orgId), eq(ledgerEntries.reference, id)));
+          .where(
+            and(
+              eq(ledgerEntries.organizationId, orgId),
+              eq(ledgerEntries.reference, id),
+              isNull(ledgerEntries.reversalOf),
+            ),
+          )
+          .orderBy(ledgerEntries.createdAt)
+          .limit(1);
         if (posting) await new LedgerService(tx).reverse(orgId, posting.id);
+      }
+      if (to === "paid" && row.total && Number(row.total) > 0) {
+        // Full payment only: clears the receivable the creation posting opened.
+        const { cash, receivable } = INVOICE_ACCOUNTS;
+        const totalMinor = toMinor(Number(row.total));
+        for (const a of [cash, receivable]) {
+          await this.ledger.ensureAccount(orgId, a.code, a.name, a.type, tx);
+        }
+        await this.ledger.postWithin(tx, orgId, {
+          memo: `Payment for invoice ${row.number}`,
+          currency: row.currency,
+          reference: paymentReference(id),
+          lines: [
+            { account: cash.code, debit: totalMinor },
+            { account: receivable.code, credit: totalMinor },
+          ],
+        });
       }
       return row;
     });

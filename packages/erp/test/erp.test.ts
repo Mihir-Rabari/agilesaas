@@ -63,6 +63,26 @@ describe("invoices", () => {
     await expect(svc.transition(t.orgId, inv.id, "void")).rejects.toThrow(/Cannot move/);
   });
 
+  it("paying clears the receivable into cash and keeps the books balanced", async () => {
+    const svc = new InvoiceService(t.db);
+    const ledger = new LedgerService(t.db);
+    const inv = await svc.create(t.orgId, {
+      currency: "USD",
+      lineItems: [{ description: "Work", quantity: 1, unitPrice: 100, taxRate: 10 }],
+    });
+    await svc.transition(t.orgId, inv.id, "issued");
+    expect((await svc.transition(t.orgId, inv.id, "paid"))?.status).toBe("paid");
+    const rows = await ledger.trialBalance(t.orgId, "USD");
+    expect(rows.find((r) => r.code === "1100")?.balance).toBe(0);
+    expect(rows.find((r) => r.code === "1000")?.balance).toBe(11000);
+    expect(rows.find((r) => r.code === "4000")?.balance).toBe(10000);
+    // A second pay is refused and posts nothing more.
+    await expect(svc.transition(t.orgId, inv.id, "paid")).rejects.toThrow(/Cannot move/);
+    expect(
+      (await ledger.trialBalance(t.orgId, "USD")).find((r) => r.code === "1000")?.balance,
+    ).toBe(11000);
+  });
+
   it("voids a draft with no total without a ledger entry", async () => {
     const svc = new InvoiceService(t.db);
     const free = await svc.create(t.orgId, {

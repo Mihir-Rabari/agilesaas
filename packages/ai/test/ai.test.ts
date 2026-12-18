@@ -230,7 +230,7 @@ describe("chatRoute stream failure hook", () => {
     expect(n).toBe(1);
   });
 
-  it("fires when the client aborts before any text and not after text", async () => {
+  it("does not fire when the client aborts before any text", async () => {
     let early = 0;
     const slow = new MockLanguageModelV4({
       doStream: async () => ({ stream: new ReadableStream({ start() {} }) }),
@@ -240,32 +240,20 @@ describe("chatRoute stream failure hook", () => {
     const pending = reader.read();
     await reader.cancel();
     await pending.catch(() => {});
-    expect(early).toBe(1);
+    expect(early).toBe(0);
+  });
 
-    let late = 0;
-    // Sends text, then stays open so the client can stop mid-answer.
-    const partial = new MockLanguageModelV4({
-      doStream: async () => ({
-        stream: new ReadableStream({
-          start(c) {
-            c.enqueue({ type: "text-start", id: "t" });
-            c.enqueue({ type: "text-delta", id: "t", delta: "hey" });
-          },
-        }),
-      }),
-    });
-    const res2 = await call(partial, () => void late++);
-    const r2 = res2.body!.getReader();
-    const dec = new TextDecoder();
-    let text = "";
-    while (!text.includes("hey")) {
-      const { done, value } = await r2.read();
-      if (done) break;
-      text += dec.decode(value);
-    }
-    expect(text).toContain("hey");
-    await r2.cancel();
-    expect(late).toBe(0);
+  it("does not fire for an error chunk after a tool call started", async () => {
+    let n = 0;
+    const res = await call(
+      modelWith([
+        { type: "tool-input-start", id: "c1", toolName: "write_thing" },
+        { type: "error", error: new Error("boom") },
+      ]),
+      () => void n++,
+    );
+    await res.text();
+    expect(n).toBe(0);
   });
 });
 

@@ -33,8 +33,10 @@ export interface ChatRouteOptions {
 export interface ChatRequestHooks {
   /**
    * Called at most once when the response stream fails after it started: the model or a tool
-   * raised an error (sent to the client as an error chunk), the stream threw, or the client went
-   * away before any text arrived. Not called when the client stops after receiving text.
+   * raised an error (sent to the client as an error chunk) or the stream threw. Not called when
+   * the client disconnects, because the model call is already paid for and a script could abort
+   * over and over for free usage. Not called after a tool call started, because a tool may have
+   * written data and the message did real work.
    */
   onStreamFailure?: () => void | Promise<void>;
 }
@@ -46,9 +48,9 @@ export interface ChatRequestHooks {
 function watchStream<T>(source: ReadableStream<T>, onFailure: () => void | Promise<void>) {
   const reader = source.getReader();
   let failed = false;
-  let sawText = false;
+  let toolStarted = false;
   const fail = async () => {
-    if (failed) return;
+    if (failed || toolStarted) return;
     failed = true;
     await Promise.resolve(onFailure()).catch(() => {});
   };
@@ -58,8 +60,8 @@ function watchStream<T>(source: ReadableStream<T>, onFailure: () => void | Promi
         const { done, value } = await reader.read();
         if (done) return controller.close();
         const type = (value as { type?: string } | undefined)?.type;
+        if (type?.startsWith("tool-")) toolStarted = true;
         if (type === "error") await fail();
-        else if (type === "text-delta") sawText = true;
         controller.enqueue(value);
       } catch (err) {
         await fail();
@@ -67,7 +69,6 @@ function watchStream<T>(source: ReadableStream<T>, onFailure: () => void | Promi
       }
     },
     async cancel(reason) {
-      if (!sawText) await fail();
       await reader.cancel(reason);
     },
   });
