@@ -101,6 +101,11 @@ Ignore review by: 2027-03-17
 - Admin MFA: `twoFactor.enable` now needs `method: "totp"`. `session.cookieCache` stays disabled.
 - Not verified: a full OAuth flow (CIMD fetch, consent, token, `/mcp` call) against a real database and MCP client, because the sandbox has no Postgres. `createAuth` is only constructed in tests. The MCP SDK stays on v1 for transport, so the `legacy: "reject"` stateless v2 profile from the Better Auth docs is not adopted.
 
+### MCP tool scopes
+
+- Scheme `tools:<verb>` (`tools:read`, `tools:write`), exported as `TOOL_SCOPES` from `@agilesaas/config`. Built-in tools require `tools:read`. `createAuth` grants these scopes through `AuthConfig.mcp.scopes` (default `DEFAULT_MCP_SCOPES`). Covered by tests in `packages/ai` and `apps/mcp-server`. Details in `docs/security.md`.
+- Token issuance with these scopes against a live provider is not exercised until the e2e test lands.
+
 ## Security notes
 
 The web app CSP allows `'unsafe-inline'` for scripts because pages are statically rendered and cannot carry a per-request nonce. This is documented in `apps/web/src/lib/security.ts` and [security.md](security.md). The admin app also allows it for Next.js bootstrap scripts but loads no third-party scripts.

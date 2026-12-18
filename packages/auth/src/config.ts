@@ -21,7 +21,15 @@ export interface AuthConfig {
    * When set, Better Auth acts as the OAuth 2.1 provider for MCP clients (`@better-auth/mcp`).
    * `resource` is the public URL of the MCP endpoint. Issued tokens are bound to it.
    */
-  mcp: false | { loginPage: string; consentPage: string; resource: string };
+  mcp:
+    | false
+    | {
+        loginPage: string;
+        consentPage: string;
+        resource: string;
+        /** Scopes clients may request. Defaults to `DEFAULT_MCP_SCOPES` (identity plus `tools:*`). */
+        scopes?: string[];
+      };
 }
 
 /** Sensible defaults. Override any part per product. */

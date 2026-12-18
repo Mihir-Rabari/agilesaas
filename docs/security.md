@@ -13,6 +13,15 @@
 | Auth          | Better Auth sessions, optional MFA and passkeys, OAuth for MCP                          | `packages/auth`                                                   |
 | Admin         | Separate secret, cookie prefix and host. Email allowlist, optional IP allowlist and MFA | `apps/admin/src/lib`                                              |
 
+## MCP tool scopes
+
+Scopes follow `tools:<verb>`. `tools:read` is for tools that only read data and `tools:write` is for tools that change data or have side effects. Both are exported as `TOOL_SCOPES` from `@agilesaas/config` and `@agilesaas/ai`. Set `requiredScope` on every tool you register. The built-in `get_current_time` and `add_numbers` require `tools:read`.
+
+- The MCP server always sets `extra.scopes` from the token's `scope` claim, and `ToolRegistry.execute` rejects a call when the scope is missing. The client receives an `isError` result.
+- In-process callers (the AI agent) do not set `extra.scopes` and skip the check.
+- The OAuth provider only grants scopes it lists. `createAuth` lists the identity scopes plus `tools:read` and `tools:write` by default. Add product scopes of the same shape through `AuthConfig.mcp.scopes`, which replaces the default list, so keep the defaults you still need (`DEFAULT_MCP_SCOPES`).
+- The consent page shows every requested scope, including these.
+
 ## Known trade-offs
 
 - **CSP `script-src 'unsafe-inline'`.** Next.js injects inline bootstrap scripts. Removing the directive needs per-request nonces, which forces dynamic rendering and loses static pages for SEO. Web and admin both accept this. Every other directive stays strict. The reasoning is documented in `apps/web/src/lib/security.ts`.
