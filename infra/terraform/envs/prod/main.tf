@@ -104,6 +104,8 @@ module "waf" {
   source       = "../../modules/waf"
   name         = local.name
   resource_arn = module.alb.arn
+
+  webhook_rate_limit_per_5min = var.waf_webhook_rate_limit_per_5min
 }
 
 module "redis" {
@@ -130,12 +132,18 @@ module "database" {
 }
 
 module "secrets" {
-  source                = "../../modules/secrets"
-  prefix                = "${var.project}/${var.environment}"
-  secret_names          = toset(local.external_secret_names)
-  managed_secret_names  = toset(["DATABASE_URL"])
-  managed_secret_values = { DATABASE_URL = module.database.database_url }
-  recovery_window_days  = var.environment == "prod" ? 30 : 0
+  source       = "../../modules/secrets"
+  prefix       = "${var.project}/${var.environment}"
+  secret_names = toset(local.external_secret_names)
+  # DATABASE_URL is the non-owner app role. MIGRATION_DATABASE_URL and APP_DB_PASSWORD are for the
+  # migration job only and are not passed to any service.
+  managed_secret_names = toset(["DATABASE_URL", "MIGRATION_DATABASE_URL", "APP_DB_PASSWORD"])
+  managed_secret_values = {
+    DATABASE_URL           = module.database.app_database_url
+    MIGRATION_DATABASE_URL = module.database.database_url
+    APP_DB_PASSWORD        = module.database.app_password
+  }
+  recovery_window_days = var.environment == "prod" ? 30 : 0
 }
 
 module "svc_web" {

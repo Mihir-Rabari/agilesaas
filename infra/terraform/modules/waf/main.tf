@@ -41,6 +41,44 @@ resource "aws_wafv2_web_acl" "this" {
   }
 
   rule {
+    name     = "webhook-rate-limit"
+    priority = 45
+
+    action {
+      block {}
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = var.webhook_rate_limit_per_5min
+        aggregate_key_type = "IP"
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = var.webhook_path
+            positional_constraint = "STARTS_WITH"
+
+            field_to_match {
+              uri_path {}
+            }
+
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.name}-webhook-rate-limit"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
     name     = "rate-limit"
     priority = 50
 

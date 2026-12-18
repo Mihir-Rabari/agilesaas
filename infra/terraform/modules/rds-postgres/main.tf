@@ -3,6 +3,12 @@ resource "random_password" "master" {
   special = false
 }
 
+# Password for the non-owner app role. The migrator creates the role with it (APP_DB_PASSWORD).
+resource "random_password" "app" {
+  length  = 32
+  special = false
+}
+
 resource "aws_security_group" "db" {
   name_prefix = "${var.name}-db-"
   description = "Postgres access from application services"

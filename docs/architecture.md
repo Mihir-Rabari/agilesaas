@@ -46,10 +46,10 @@ Each app is its own container, service, target group and listener rule. A reques
 | ecs-cluster  | Fargate cluster with Container Insights                                                      |
 | alb          | ALB, security group, HTTP listener (redirects when a certificate is set), HTTPS listener     |
 | ecs-service  | Task definition, service, target group, listener rule, IAM roles, log group, CPU autoscaling |
-| rds-postgres | Encrypted Postgres in database subnets, generated password                                   |
+| rds-postgres | Encrypted Postgres in database subnets, owner and app role passwords                         |
 | redis        | Encrypted ElastiCache replication group                                                      |
 | secrets      | Secrets Manager entries, empty shells for manual values plus Terraform-managed ones          |
-| waf          | WAFv2 ACL with AWS managed rule groups and an IP rate rule                                   |
+| waf          | WAFv2 ACL with managed rule groups, IP rate rule, webhook rate rule                          |
 | monitoring   | SNS topic, CPU, 5xx, unhealthy host and RDS alarms, dashboard                                |
 | cloudfront   | Optional distribution in front of the ALB                                                    |
 | bootstrap    | State bucket, lock table, GitHub OIDC provider and deploy role (run once, local state)       |

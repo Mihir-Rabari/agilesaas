@@ -30,13 +30,14 @@ Scopes follow `tools:<verb>`. `tools:read` is for tools that only read data and 
 - **CSP `script-src 'unsafe-inline'`.** Next.js injects inline bootstrap scripts. Removing the directive needs per-request nonces, which forces dynamic rendering and loses static pages for SEO. Web and admin both accept this. Every other directive stays strict. The reasoning is documented in `apps/web/src/lib/security.ts`.
 - **Per-instance rate limiter** in web middleware. Use the WAF rate rule for cross-replica protection until the Redis limiter is wired in.
 - **Admin MFA** is enforced for users who have two-factor enabled. There is no enrollment screen, so enrolling needs a direct call to the Better Auth API.
-- **Razorpay webhook** verifies and logs but does not change subscription state.
+- **Migration job credentials** are stored in Secrets Manager next to the app secrets. Restrict who can read `MIGRATION_DATABASE_URL` and `APP_DB_PASSWORD`, and do not attach them to any ECS service. Terraform state holds both passwords.
 
 ## Infrastructure controls
 
 - ALB is the only public entry. ECS tasks, RDS and Redis accept traffic only from security groups, and sit in private or database subnets.
 - RDS storage, Redis at rest and in transit, ECR and the state bucket are encrypted. ECR tags are immutable and images are scanned on push.
-- WAF managed rules: common, known bad inputs, SQL injection, IP reputation, plus a rate rule.
+- WAF managed rules: common, known bad inputs, SQL injection, IP reputation, plus a general per-IP rate rule and a lower one for `/api/payments/webhook`. The webhook route also has an app-level per-IP limit before signature verification.
+- Services connect to Postgres as a non-owner role (`DATABASE_URL`). The owner credentials (`MIGRATION_DATABASE_URL`) and `APP_DB_PASSWORD` are used only by the migration job, so a compromised service cannot disable the ledger triggers, drop tables or create objects. The smoke suite checks this on real Postgres in CI.
 - No static AWS credentials. The deploy role trusts GitHub OIDC for the named repository and branches only.
 - Secrets reach containers through Secrets Manager references. The execution role can read only the secrets listed for that service.
 - The admin listener rule can restrict by source IP (`admin_allowed_cidrs`).

@@ -12,7 +12,11 @@ jobs:
     timeout-minutes: 15
     env:
       # Throwaway credentials for the ephemeral service container below. Not a secret.
-      DATABASE_URL: postgres://smoke:smoke@localhost:5432/smoke
+      # Migrations run as the owner. The suite runs as a non-owner app role.
+      MIGRATION_DATABASE_URL: postgres://smoke:smoke@localhost:5432/smoke
+      APP_DB_ROLE: smoke_app
+      APP_DB_PASSWORD: smoke_app_pw
+      DATABASE_URL: postgres://smoke_app:smoke_app_pw@localhost:5432/smoke
     services:
       postgres:
         image: postgres:17.5-alpine
