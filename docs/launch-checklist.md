@@ -4,16 +4,16 @@ Steps that need your AWS account, your provider accounts or your inbox. None of 
 
 Values in `UPPER_CASE` are yours to fill in. Never paste secret values into a chat, an issue or a commit. Use `read -s` or a file with mode 600 so they stay out of shell history.
 
-## 0. Blockers found in the Terraform environments
+## 0. Production settings in the Terraform environments
 
-Read this before step 3. `infra/terraform/envs/*/main.tf` does not set several values the apps need in production. A first deploy fails or runs with features off until you add them. Each item names the file and the variable.
+`infra/terraform/envs/*/main.tf` now sets the values the apps need in production. You choose them in `terraform.tfvars` (see `terraform.tfvars.example`). `terraform plan` fails with a message when a required one is missing, so a deploy cannot reach a task that refuses to start.
 
-- [ ] Mail. `apps/web/src/instrumentation.ts` refuses to start when `NODE_ENV=production` and `MAIL_PROVIDER=console`, and the Terraform web service sets no `MAIL_PROVIDER`. Add to the web `environment` map: `MAIL_PROVIDER` (`ses` or `smtp`), `MAIL_FROM`, `CONTACT_TO_EMAIL`. For `smtp` also add `SMTP_URL` as a secret (it holds a password). For `ses` the web task role needs `ses:SendEmail` on your verified identity. `extra_task_policy_json` currently carries only the Bedrock policy.
-- [ ] Feature flags. The services set none of `FEATURE_ORGANIZATIONS`, `FEATURE_MFA`, `FEATURE_MCP`, `FEATURE_PAYMENTS`, `FEATURE_AI`, and all default to off. The CRM, invoices and inventory pages need `FEATURE_ORGANIZATIONS=true` (a personal organization is created per user only then). Set the flags you want in `common_env` or per service. The MCP server needs `FEATURE_MCP=true`, chat needs `FEATURE_AI=true`, checkout needs `FEATURE_PAYMENTS=true`.
-- [ ] Razorpay key id. `RAZORPAY_KEY_ID` is not in the Terraform environment or secrets. Add it to the web `environment` map (it is not a secret). `FEATURE_PAYMENTS=true` is refused at startup without it.
-- [ ] Mail secret names. If you use `SMTP_URL`, add it to `external_secret_names` in `envs/*/main.tf` and to the web `secret_arns`.
-
-After editing, run `scripts/tf-validate.sh`, then continue. These edits were not made in this change because they change production behavior and need your choices (mail provider, flags).
+- [ ] Mail. The web app refuses `MAIL_PROVIDER=console` in production (`apps/web/src/instrumentation.ts`). Set `mail_provider` (`ses`, the default, or `smtp`), `mail_from` and `contact_to_email`. Only the web service gets these.
+- [ ] SES. Set `ses_identity_arn` to the verified identity in the same region as `region` (for example `arn:aws:ses:us-east-1:ACCOUNT:identity/example.com`). Terraform grants the web task role `ses:SendEmail` on that one ARN, and only when the From address equals `mail_from` (condition `ses:FromAddress`). Nothing else gets SES access.
+- [ ] SMTP. With `mail_provider = "smtp"` Terraform creates an empty `SMTP_URL` secret and passes it to web. Set its value in step 4. With `ses` the secret does not exist.
+- [ ] Feature flags. The `features` object sets all seven `FEATURE_*` variables on web, admin and mcp, so the admin feature-flags page shows the real state. Defaults: organizations, mcp and ai on, the rest off. The CRM, invoices and inventory pages need `organizations = true`. `social_login = true` also needs `GOOGLE_CLIENT_ID` or `GITHUB_CLIENT_ID`, which Terraform does not set, so leave it off until you add them.
+- [ ] Razorpay. Set `razorpay_key_id` (public) together with `features.payments = true`. Plan fails if payments is on without a key id. `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` already exist as Secrets Manager entries (step 4). Because every service validates `FEATURE_PAYMENTS`, admin and mcp also receive `RAZORPAY_KEY_SECRET`, and only while payments is on.
+- [ ] After editing, run `scripts/tf-validate.sh`. These checks and the IAM policy were validated by `terraform validate` only. No `plan` or `apply` was run, so read the plan for the web task role policy before you apply.
 
 ## 1. Tools and accounts
 
@@ -57,7 +57,7 @@ cp backend.hcl.example backend.hcl        # set bucket to UNIQUE_STATE_BUCKET
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Edit `terraform.tfvars`: the three domains, `admin_emails` (your address), `alarm_email`, and `certificate_arn` for HTTPS. Keep `admin_require_mfa = true`.
+Edit `terraform.tfvars`: the three domains, `admin_emails` (your address), `alarm_email`, `certificate_arn` for HTTPS, and the mail, Razorpay and `features` settings from step 0. Keep `admin_require_mfa = true`.
 
 ```sh
 terraform init -backend-config=backend.hcl
@@ -93,6 +93,7 @@ read -rs COMPOSIO && aws secretsmanager put-secret-value --secret-id agilesaas/d
 ```
 
 - [ ] Secrets you do not use (`POSTHOG_KEY`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`) still need a version, because ECS refuses to start a task whose secret has none. Store a placeholder such as `unused`. For Google and GitHub, also leave the matching client id unset so the provider stays off. Replace the placeholder when you enable the provider.
+- [ ] With `mail_provider = "smtp"`, also set `SMTP_URL` (step 7). The web task cannot start while that secret has no value.
 - [ ] `DATABASE_URL`, `MIGRATION_DATABASE_URL` and `APP_DB_PASSWORD` are written by Terraform from the RDS module. Do not edit them.
 - [ ] Confirm nothing is empty: `aws secretsmanager list-secrets --filter Key=name,Values=agilesaas/dev --query 'SecretList[].[Name,LastChangedDate]' --output table`.
 
@@ -158,9 +159,9 @@ aws sesv2 get-email-identity --email-identity example.com \
 
 - [ ] Add the three DKIM CNAME records that `create-email-identity` returns to your DNS, then wait for `verified: true` and `dkim: SUCCESS`.
 - [ ] New SES accounts are in the sandbox and can only send to verified addresses. Request production access in the SES console (Account dashboard) before inviting real users. Until then verify each recipient with `aws sesv2 create-email-identity --email-identity user@example.com`.
-- [ ] `MAIL_FROM` is an address on the verified domain. The task role allows `ses:SendEmail` on it.
+- [ ] `mail_from` is an address on the verified domain, and `ses_identity_arn` points at that identity. The web task role allows `ses:SendEmail` on that ARN when the From address is `mail_from`. While the account is in the SES sandbox, SES also checks the recipient identity, and the policy does not cover recipient ARNs. Either request production access first or add the recipient identity ARNs to the policy for the test.
 
-SMTP: `SMTP_URL` looks like `smtps://USER:PASSWORD@host:465`. URL-encode special characters in the password.
+SMTP: store `SMTP_URL` with `aws secretsmanager put-secret-value --secret-id agilesaas/dev/SMTP_URL --secret-string ...` (use `read -rs`, as in step 4). It looks like `smtps://USER:PASSWORD@host:465`. URL-encode special characters in the password.
 
 - [ ] Sign up on the web app with an address you own. The verification email arrives within a minute and the link opens the web app and signs you in. Check spam. If it does not arrive: `aws logs tail /ecs/dev-web --since 10m`.
 - [ ] Send the contact form from `/contact` and confirm `CONTACT_TO_EMAIL` receives it.

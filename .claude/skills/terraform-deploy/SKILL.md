@@ -11,7 +11,7 @@ Layout: `infra/terraform/modules/*` (network, ecr, ecs-cluster, alb, ecs-service
 
 1. `cd infra/terraform/bootstrap && terraform init && terraform apply -var state_bucket_name=<unique> -var github_repository=<owner/repo>`.
 2. Set the GitHub repository variables `AWS_REGION` and `AWS_DEPLOY_ROLE_ARN` (bootstrap output).
-3. `cd ../envs/dev`, copy `backend.hcl.example` to `backend.hcl` and `terraform.tfvars.example` to `terraform.tfvars`, edit both.
+3. `cd ../envs/dev`, copy `backend.hcl.example` to `backend.hcl` and `terraform.tfvars.example` to `terraform.tfvars`, edit both. Set `mail_provider`, `mail_from`, `contact_to_email`, `ses_identity_arn` (or smtp), `razorpay_key_id` and `features`. A `terraform_data.config_checks` precondition fails `plan` when mail or payments settings are missing. With `smtp`, also set the `SMTP_URL` secret.
 4. `terraform init -backend-config=backend.hcl`, then create the ECR repos first: `terraform apply -target='module.ecr'`.
 5. Push an image tagged `bootstrap` for each app and for `migrate`, or run the deploy workflow once, then `terraform apply`.
 6. Set secret values: `aws secretsmanager put-secret-value --secret-id agilesaas/dev/BETTER_AUTH_SECRET --secret-string '...'`. `DATABASE_URL` is managed by Terraform.
