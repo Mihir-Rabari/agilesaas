@@ -2,6 +2,7 @@ import { authConfigFromEnv, createAuth, type Auth } from "@agilesaas/auth";
 import { getEnv } from "@agilesaas/config";
 import { createDb, DrizzleAuditSink, type DbHandle } from "@agilesaas/db";
 import { createIntegrationProvider } from "@agilesaas/integrations";
+import { createMailProvider, verificationSender } from "./mail";
 import { createPaymentProvider } from "@agilesaas/payments";
 import { AuditLogger } from "@agilesaas/security";
 import { createRateLimiter } from "@agilesaas/security/redis";
@@ -26,7 +27,27 @@ export function getDb(): DbHandle {
 }
 
 export function getAuth(): Auth {
-  authInstance ??= createAuth(authConfigFromEnv(getEnv()), getDb().db);
+  if (!authInstance) {
+    const env = getEnv();
+    // With a real mail provider, password sign-in waits for the verification link. With the
+    // console provider (local development) nobody can receive the link, so it stays optional.
+    // The dashboard holds billing and org data, and MCP consent lets agents act for the user,
+    // so production should run smtp or ses.
+    const mailConfigured = env.MAIL_PROVIDER !== "console";
+    authInstance = createAuth(
+      authConfigFromEnv(env, {
+        emailPassword: {
+          enabled: true,
+          requireEmailVerification: mailConfigured,
+        },
+        sendVerificationEmail: verificationSender(
+          createMailProvider(env),
+          env.MAIL_FROM ?? "noreply@localhost",
+        ),
+      }),
+      getDb().db,
+    );
+  }
   return authInstance;
 }
 

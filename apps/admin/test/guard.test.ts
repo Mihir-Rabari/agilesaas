@@ -50,7 +50,9 @@ describe("decideAccess", () => {
   });
 
   it("allows allowlisted emails case-insensitively", () => {
-    expect(decideAccess({ email: "BOSS@example.com", emailVerified: true }, policy())).toBe("ok");
+    expect(
+      decideAccess({ email: "BOSS@example.com", emailVerified: true, role: "admin" }, policy()),
+    ).toBe("ok");
   });
 
   it("denies everyone when the allowlist is empty", () => {
@@ -66,17 +68,35 @@ describe("decideAccess", () => {
     );
   });
 
+  it("denies an allowlisted, verified user without the admin role", () => {
+    expect(decideAccess({ email: "boss@example.com", emailVerified: true }, policy())).toBe(
+      "forbidden",
+    );
+    expect(
+      decideAccess({ email: "boss@example.com", emailVerified: true, role: "user" }, policy()),
+    ).toBe("forbidden");
+  });
+
+  it("denies an admin role that is not allowlisted", () => {
+    expect(
+      decideAccess({ email: "eve@example.com", emailVerified: true, role: "admin" }, policy()),
+    ).toBe("forbidden");
+  });
+
   it("denies non-admins", () => {
     expect(decideAccess({ email: "user@example.com" }, policy())).toBe("forbidden");
   });
 
   it("enforces MFA when required", () => {
     const p = policy({ requireMfa: true });
-    expect(decideAccess({ email: "boss@example.com", emailVerified: true }, p)).toBe(
+    expect(decideAccess({ email: "boss@example.com", emailVerified: true, role: "admin" }, p)).toBe(
       "mfa_required",
     );
     expect(
-      decideAccess({ email: "boss@example.com", emailVerified: true, twoFactorEnabled: true }, p),
+      decideAccess(
+        { email: "boss@example.com", emailVerified: true, role: "admin", twoFactorEnabled: true },
+        p,
+      ),
     ).toBe("ok");
   });
 });

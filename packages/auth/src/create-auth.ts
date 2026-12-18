@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { jwt, organization, twoFactor } from "better-auth/plugins";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
@@ -67,6 +68,48 @@ export function createAuth(config: AuthConfig, db: Database) {
     // The jwt plugin's /token route would hand session JWTs signed with the access token key.
     ...(config.mcp ? { disabledPaths: ["/token"] } : {}),
     database: drizzleAdapter(db, { provider: "pg", schema }),
+    // `role` is set by operators only (`input: false` rejects it in sign-up and update-user).
+    user: {
+      additionalFields: {
+        role: { type: "string", required: false, defaultValue: "user", input: false },
+      },
+    },
+    ...(config.sendVerificationEmail
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            sendOnSignIn: true,
+            autoSignInAfterVerification: true,
+            sendVerificationEmail: async ({
+              user,
+              url,
+              token,
+            }: {
+              user: { id: string; email: string; name: string };
+              url: string;
+              token: string;
+            }) => {
+              // Awaited so a mail failure surfaces instead of silently dropping the link.
+              await config.sendVerificationEmail?.({
+                user: { id: user.id, email: user.email, name: user.name },
+                url,
+                token,
+              });
+            },
+          },
+        }
+      : {}),
+    // An unverified account must not enroll a second factor: it could lock out the real owner
+    // of the address.
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/two-factor/enable") return;
+        const session = await getSessionFromCtx(ctx);
+        if (session && !session.user.emailVerified) {
+          throw new APIError("FORBIDDEN", { message: "Verify your email before enabling 2FA" });
+        }
+      }),
+    },
     emailAndPassword: {
       enabled: config.emailPassword.enabled,
       requireEmailVerification: config.emailPassword.requireEmailVerification,

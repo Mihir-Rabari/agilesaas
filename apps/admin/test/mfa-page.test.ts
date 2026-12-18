@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   session: null as null | { user: { id: string; email: string } },
-  dbUser: null as null | { email: string; emailVerified: boolean; twoFactorEnabled: boolean },
+  dbUser: null as null | {
+    email: string;
+    emailVerified: boolean;
+    twoFactorEnabled: boolean;
+    role: string;
+  },
 }));
 
 class Redirect extends Error {
@@ -41,7 +46,12 @@ async function run() {
 
 beforeEach(() => {
   state.session = { user: { id: "u1", email: "boss@example.com" } };
-  state.dbUser = { email: "boss@example.com", emailVerified: true, twoFactorEnabled: false };
+  state.dbUser = {
+    email: "boss@example.com",
+    emailVerified: true,
+    twoFactorEnabled: false,
+    role: "admin",
+  };
 });
 
 describe("/security/mfa page guard", () => {
@@ -51,12 +61,32 @@ describe("/security/mfa page guard", () => {
   });
 
   it("denies a signed-in user who is not allowlisted", async () => {
-    state.dbUser = { email: "eve@example.com", emailVerified: true, twoFactorEnabled: false };
+    state.dbUser = {
+      email: "eve@example.com",
+      emailVerified: true,
+      twoFactorEnabled: false,
+      role: "admin",
+    };
     expect(await run()).toBe("/access-denied");
   });
 
   it("denies an allowlisted user with an unverified email", async () => {
-    state.dbUser = { email: "boss@example.com", emailVerified: false, twoFactorEnabled: false };
+    state.dbUser = {
+      email: "boss@example.com",
+      emailVerified: false,
+      twoFactorEnabled: false,
+      role: "admin",
+    };
+    expect(await run()).toBe("/access-denied");
+  });
+
+  it("denies an allowlisted, verified user without the admin role", async () => {
+    state.dbUser = {
+      email: "boss@example.com",
+      emailVerified: true,
+      twoFactorEnabled: false,
+      role: "user",
+    };
     expect(await run()).toBe("/access-denied");
   });
 
@@ -65,7 +95,12 @@ describe("/security/mfa page guard", () => {
     expect(typeof el).toBe("object");
     const enroll = el.props.children[1]!;
     expect(enroll.props.enabled).toBe(false);
-    state.dbUser = { email: "boss@example.com", emailVerified: true, twoFactorEnabled: true };
+    state.dbUser = {
+      email: "boss@example.com",
+      emailVerified: true,
+      twoFactorEnabled: true,
+      role: "admin",
+    };
     const again = (await run()) as typeof el;
     expect(again.props.children[1]!.props.enabled).toBe(true);
   });

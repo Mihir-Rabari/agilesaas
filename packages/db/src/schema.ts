@@ -33,6 +33,8 @@ export const user = pgTable("user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   twoFactorEnabled: boolean("two_factor_enabled").default(false),
+  /** `user` or `admin`. Only an operator (bootstrap-admin) sets `admin`. */
+  role: text("role").notNull().default("user"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

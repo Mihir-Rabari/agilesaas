@@ -16,7 +16,12 @@ export interface MailProvider {
 /** Logs the message instead of sending it. Default for local development. */
 export class ConsoleMailProvider implements MailProvider {
   async send(message: MailMessage): Promise<void> {
-    console.info("mail (console provider)", { to: message.to, subject: message.subject });
+    console.info("mail (console provider)", {
+      to: message.to,
+      subject: message.subject,
+      // Development only: lets you copy a verification link without a mail server.
+      ...(process.env.NODE_ENV === "production" ? {} : { text: message.text }),
+    });
   }
 }
 
@@ -83,4 +88,16 @@ export async function deliverContact(
     subject: `Contact form: ${oneLine(submission.name)}`.slice(0, 200),
     text: `From: ${oneLine(submission.name)} <${oneLine(submission.email)}>\n\n${submission.message}`,
   });
+}
+
+/** Build the verification callback for `AuthConfig.sendVerificationEmail`. */
+export function verificationSender(provider: MailProvider, from: string) {
+  return async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+    await provider.send({
+      from,
+      to: user.email,
+      subject: "Verify your email",
+      text: `Hi ${oneLine(user.name)},\n\nConfirm your email address by opening this link:\n\n${url}\n\nIf you did not create an account, ignore this message.`,
+    });
+  };
 }

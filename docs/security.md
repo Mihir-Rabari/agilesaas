@@ -2,16 +2,16 @@
 
 ## Controls in the code
 
-| Area          | Control                                                                                 | Where                                                             |
-| ------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Headers       | CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, referrer and permissions policies        | `packages/security/src/headers.ts`                                |
-| Input         | zod validation at every route, HTML escaping, URL and text sanitizers                   | route handlers, `packages/security/src/sanitize.ts`               |
-| Rate limiting | Memory and Redis limiters behind one interface                                          | `packages/security/src/rate-limit.ts`                             |
-| Webhooks      | HMAC verification with constant-time comparison                                         | `packages/security/src/webhook.ts`                                |
-| Audit         | Sensitive and admin actions go to `audit_log`                                           | `packages/security/src/audit.ts`, `packages/db/src/audit-sink.ts` |
-| Env           | Validated at startup, secrets server-side only                                          | `packages/config`                                                 |
-| Auth          | Better Auth sessions, optional MFA and passkeys, OAuth for MCP                          | `packages/auth`                                                   |
-| Admin         | Separate secret, cookie prefix and host. Email allowlist, optional IP allowlist and MFA | `apps/admin/src/lib`                                              |
+| Area          | Control                                                                                                             | Where                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Headers       | CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, referrer and permissions policies                                    | `packages/security/src/headers.ts`                                |
+| Input         | zod validation at every route, HTML escaping, URL and text sanitizers                                               | route handlers, `packages/security/src/sanitize.ts`               |
+| Rate limiting | Memory and Redis limiters behind one interface                                                                      | `packages/security/src/rate-limit.ts`                             |
+| Webhooks      | HMAC verification with constant-time comparison                                                                     | `packages/security/src/webhook.ts`                                |
+| Audit         | Sensitive and admin actions go to `audit_log`                                                                       | `packages/security/src/audit.ts`, `packages/db/src/audit-sink.ts` |
+| Env           | Validated at startup, secrets server-side only                                                                      | `packages/config`                                                 |
+| Auth          | Better Auth sessions, optional MFA and passkeys, OAuth for MCP                                                      | `packages/auth`                                                   |
+| Admin         | Separate secret, cookie prefix and host. Admin role, email allowlist, verified email, optional IP allowlist and MFA | `apps/admin/src/lib`                                              |
 
 ## MCP tool scopes
 

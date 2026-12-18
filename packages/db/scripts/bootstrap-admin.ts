@@ -35,9 +35,9 @@ try {
     );
   } else {
     console.log(
-      r.alreadyVerified
-        ? `${r.email} was already verified`
-        : `${r.email} marked as verified by ${operator}`,
+      r.alreadyVerified && r.alreadyAdmin
+        ? `${r.email} was already verified and has the admin role`
+        : `${r.email} verified and granted the admin role by ${operator}`,
     );
   }
   if (!r.allowlisted) {

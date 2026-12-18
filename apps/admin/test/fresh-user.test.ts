@@ -15,6 +15,7 @@ beforeEach(async () => {
     name: "Boss",
     email: "boss@example.com",
     emailVerified: true,
+    role: "admin",
     twoFactorEnabled: false,
   });
 });
@@ -35,6 +36,14 @@ describe("loadFreshAdminUser", () => {
     await t.db.update(user).set({ emailVerified: false }).where(eq(user.id, "u1"));
     const off = await loadFreshAdminUser(t.db, { id: "u1", email: "boss@example.com" });
     expect(decideAccess(off, policy)).toBe("forbidden");
+  });
+
+  it("reads the role from the database and denies a demoted admin", async () => {
+    await t.db.update(user).set({ twoFactorEnabled: true }).where(eq(user.id, "u1"));
+    await t.db.update(user).set({ role: "user" }).where(eq(user.id, "u1"));
+    const fresh = await loadFreshAdminUser(t.db, { id: "u1", email: "boss@example.com" });
+    expect(fresh.role).toBe("user");
+    expect(decideAccess(fresh, policy)).toBe("forbidden");
   });
 
   it("denies a session whose user row is gone", async () => {
