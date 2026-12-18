@@ -1,10 +1,30 @@
 import { parseEnv } from "@agilesaas/config";
 import type { Database } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { authConfigFromEnv, createAuth, defineAuthConfig, enabledPlugins } from "../src";
 
 const base = { BETTER_AUTH_SECRET: "s".repeat(32) };
+
+// One PGlite per file. PGlite startup is slow on small CI runners, hence the generous timeout.
+let t: Awaited<ReturnType<typeof createTestDb>>;
+beforeAll(async () => {
+  t = await createTestDb();
+}, 60_000);
+afterAll(async () => {
+  await t?.close();
+});
+
+/**
+ * Build an auth instance and wait for plugin init to finish. The oauth-provider seeds its
+ * resources during init, so awaiting `$context` guarantees no background query is left running
+ * when the database closes.
+ */
+async function build(config: Parameters<typeof createAuth>[0]) {
+  const auth = createAuth(config, t.db as unknown as Database);
+  await auth.$context;
+  return auth;
+}
 
 describe("auth config", () => {
   it("has secure, minimal defaults", () => {
@@ -46,7 +66,7 @@ describe("auth config", () => {
 });
 
 describe("createAuth", () => {
-  it("builds an auth instance with plugin endpoints (no DB connection needed)", () => {
+  it("builds an auth instance with plugin endpoints", async () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
       {
@@ -59,14 +79,14 @@ describe("createAuth", () => {
         },
       },
     );
-    const auth = createAuth(config, {} as Database);
+    const auth = await build(config);
     expect(typeof auth.handler).toBe("function");
     expect(typeof auth.api.oauth2Consent).toBe("function");
     expect(typeof auth.api.getJwks).toBe("function");
     expect(typeof auth.api.createOrganization).toBe("function");
   });
 
-  it("applies a cookie prefix and can disable sign-up (used by the admin app)", () => {
+  it("applies a cookie prefix and can disable sign-up (used by the admin app)", async () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3001" },
       {
@@ -74,21 +94,21 @@ describe("createAuth", () => {
         emailPassword: { enabled: true, requireEmailVerification: false, disableSignUp: true },
       },
     );
-    const auth = createAuth(config, {} as Database);
+    const auth = await build(config);
     expect(auth.options.advanced?.cookiePrefix).toBe("agilesaas-admin");
     expect(auth.options.emailAndPassword?.disableSignUp).toBe(true);
   });
 
-  it("keeps the session cookie cache disabled (admin MFA checks do not rely on a cached session)", () => {
+  it("keeps the session cookie cache disabled (admin MFA checks do not rely on a cached session)", async () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
       { mfa: true },
     );
-    const auth = createAuth(config, {} as Database);
+    const auth = await build(config);
     expect(auth.options.session?.cookieCache?.enabled).toBe(false);
   });
 
-  it("disables the jwt plugin /token route when MCP is on", () => {
+  it("disables the jwt plugin /token route when MCP is on", async () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
       {
@@ -99,13 +119,12 @@ describe("createAuth", () => {
         },
       },
     );
-    const auth = createAuth(config, {} as Database);
+    const auth = await build(config);
     expect(auth.options.disabledPaths).toEqual(["/token"]);
   });
 
   it("answers 404 on the jwt /token route over HTTP", async () => {
-    const t = await createTestDb();
-    try {
+    {
       const config = defineAuthConfig(
         { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
         {
@@ -116,13 +135,11 @@ describe("createAuth", () => {
           },
         },
       );
-      const auth = createAuth(config, t.db as unknown as Database);
+      const auth = await build(config);
       const res = await auth.handler(new Request("http://localhost:3000/api/auth/token"));
       expect(res.status).toBe(404);
       const jwks = await auth.handler(new Request("http://localhost:3000/api/auth/jwks"));
       expect(jwks.status).toBe(200);
-    } finally {
-      await t.close();
     }
-  }, 30_000);
+  });
 });

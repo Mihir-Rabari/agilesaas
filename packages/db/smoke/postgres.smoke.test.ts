@@ -8,7 +8,7 @@ defineSmokeSuite(
   "smoke: real Postgres",
   async () => {
     const handle = createDb(url!, { max: 5 });
-    return { db: handle.db, close: handle.close, concurrent: true };
+    return { db: handle.db, close: handle.close };
   },
   !url,
 );
