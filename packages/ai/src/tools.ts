@@ -1,4 +1,4 @@
-import { tool, type Tool } from "ai";
+import { jsonSchema, tool, type Tool } from "ai";
 import { z } from "zod";
 
 /** Context passed to every tool call. Extend per product via module augmentation or `extra`. */
@@ -68,7 +68,10 @@ export class ToolRegistry {
         def.name,
         tool({
           description: def.description,
-          parameters: def.schema,
+          // ai v4 converts Zod 3 schemas only; hand it the Zod 4 JSON Schema directly.
+          parameters: jsonSchema<unknown>(
+            z.toJSONSchema(def.schema) as Parameters<typeof jsonSchema>[0],
+          ),
           execute: async (input: unknown) => def.execute(input, ctx),
         }),
       ]),

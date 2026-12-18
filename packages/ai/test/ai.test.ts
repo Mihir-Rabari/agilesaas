@@ -36,6 +36,11 @@ describe("ToolRegistry", () => {
   it("adapts to AI SDK tools", () => {
     const tools = registerExampleTools(new ToolRegistry()).toAiTools();
     expect(Object.keys(tools)).toContain("add_numbers");
+    const params = tools.add_numbers!.parameters as { jsonSchema: Record<string, unknown> };
+    expect(params.jsonSchema).toMatchObject({
+      type: "object",
+      properties: { a: { type: "number" }, b: { type: "number" } },
+    });
   });
 });
 

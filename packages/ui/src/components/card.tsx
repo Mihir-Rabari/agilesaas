@@ -12,7 +12,7 @@ const make = (name: string, base: string, Tag: "div" | "h3" | "p" = "div") => {
   return C;
 };
 
-export const Card = make("Card", "rounded-lg border bg-card text-card-foreground shadow-sm");
+export const Card = make("Card", "rounded-lg border bg-card text-card-foreground shadow-xs");
 export const CardHeader = make("CardHeader", "flex flex-col space-y-1.5 p-6");
 export const CardTitle = make(
   "CardTitle",

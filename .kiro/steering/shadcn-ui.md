@@ -23,7 +23,7 @@ Edit the CSS variables in `packages/ui/src/styles.css` (`:root` and `.dark`). Va
 
 ## App setup
 
-- Tailwind config extends `@agilesaas/ui/tailwind-preset`.
+- Tailwind 4 is CSS-first: theme tokens live in `@agilesaas/ui/styles.css` (`@theme inline`). There is no `tailwind.config.ts`.
 - `content` must include `../../packages/ui/src/**/*.{ts,tsx}` or classes are purged.
 - Next config sets `transpilePackages: ["@agilesaas/ui"]` because packages ship TypeScript source.
 

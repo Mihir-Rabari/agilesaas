@@ -16,7 +16,7 @@
     "@agilesaas/config": "workspace:*",
     "ai": "^4.3.0",
     "@ai-sdk/amazon-bedrock": "^1.1.6",
-    "zod": "^3.25.0"
+    "zod": "^4.6.0"
   },
   "devDependencies": {
     "vitest": "^5.1.2"
