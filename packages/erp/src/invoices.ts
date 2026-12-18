@@ -50,6 +50,22 @@ export const INVOICE_ACCOUNTS = {
   taxPayable: { code: "2100", name: "Tax payable", type: "liability" },
 } as const;
 
+const NUMBER_INDEX = "erp_invoices_org_number_idx";
+const MAX_NUMBER_ATTEMPTS = 5;
+
+/** Walks the cause chain for a unique violation (SQLSTATE 23505) on the invoice number index. */
+export function isInvoiceNumberConflict(err: unknown): boolean {
+  for (
+    let e = err as Record<string, unknown> | undefined, i = 0;
+    e && i < 5;
+    i++, e = e.cause as never
+  ) {
+    if (e.code === "23505" && (e.constraint === NUMBER_INDEX || e.constraint_name === NUMBER_INDEX))
+      return true;
+  }
+  return false;
+}
+
 /**
  * Invoicing with a per-org number sequence, line-level tax and an automatic ledger posting.
  * No numbering schemes beyond the sequence.
@@ -66,6 +82,18 @@ export class InvoiceService {
    */
   async create(orgId: string, input: InvoiceInput) {
     const data = invoiceInput.parse(input);
+    // Two concurrent creates can pick the same next number. The loser hits the unique index and
+    // its transaction rolls back, so it retries and picks the next free number.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.createOnce(orgId, data);
+      } catch (err) {
+        if (!isInvoiceNumberConflict(err) || attempt >= MAX_NUMBER_ATTEMPTS) throw err;
+      }
+    }
+  }
+
+  private async createOnce(orgId: string, data: z.output<typeof invoiceInput>) {
     const tax = calculateTax(data.lineItems);
     return this.db.transaction(async (rawTx) => {
       const tx = rawTx as unknown as AnyDatabase;
@@ -76,11 +104,14 @@ export class InvoiceService {
           .where(and(eq(crmContacts.organizationId, orgId), eq(crmContacts.id, data.contactId)));
         if (!contact) throw new Error(CONTACT_NOT_FOUND);
       }
-      const [{ count }] = (await tx
-        .select({ count: sql<number>`count(*)::int` })
+      // Highest existing sequence plus one, so a deleted invoice never frees a number for reuse.
+      const [{ last }] = (await tx
+        .select({
+          last: sql<number>`coalesce(max(substring(${erpInvoices.number} from 5)::int), 0)::int`,
+        })
         .from(erpInvoices)
-        .where(eq(erpInvoices.organizationId, orgId))) as [{ count: number }];
-      const number = `INV-${String(count + 1).padStart(5, "0")}`;
+        .where(eq(erpInvoices.organizationId, orgId))) as [{ last: number }];
+      const number = `INV-${String(last + 1).padStart(5, "0")}`;
       const [row] = await tx
         .insert(erpInvoices)
         .values({

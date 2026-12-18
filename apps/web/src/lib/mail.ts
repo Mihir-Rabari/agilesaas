@@ -19,8 +19,9 @@ export class ConsoleMailProvider implements MailProvider {
     console.info("mail (console provider)", {
       to: message.to,
       subject: message.subject,
-      // Development only: lets you copy a verification link without a mail server.
-      ...(process.env.NODE_ENV === "production" ? {} : { text: message.text }),
+      // Local development only: lets you copy a verification link without a mail server. The
+      // text holds a live token, so staging and preview (any other NODE_ENV) never log it.
+      ...(process.env.NODE_ENV === "development" ? { text: message.text } : {}),
     });
   }
 }

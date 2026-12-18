@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHAT_DAILY_LIMITS, consumeChatQuota } from "../src/chat-quota";
+import { CHAT_DAILY_LIMITS, consumeChatQuota, refundChatQuota } from "../src/chat-quota";
 import { ensurePersonalOrg } from "../src/personal-org";
 import { member, subscriptions, user } from "../src/schema";
 import { createTestDb } from "../src/testing";
@@ -21,6 +21,18 @@ afterAll(async () => {
 });
 
 describe("consumeChatQuota", () => {
+  it("gives a message back on refund and never goes below zero", async () => {
+    await consumeChatQuota(t.db, "new1");
+    expect((await consumeChatQuota(t.db, "new1")).used).toBe(2);
+    await refundChatQuota(t.db, "new1");
+    expect((await consumeChatQuota(t.db, "new1")).used).toBe(2);
+    await refundChatQuota(t.db, "new1");
+    await refundChatQuota(t.db, "new1");
+    await refundChatQuota(t.db, "new1");
+    await refundChatQuota(t.db, "new1");
+    expect((await consumeChatQuota(t.db, "new1")).used).toBe(1);
+  });
+
   it("blocks the free plan after its daily limit", async () => {
     const free = CHAT_DAILY_LIMITS.free!;
     for (let i = 0; i < free; i++) {

@@ -6,7 +6,7 @@ import {
   resolveModel,
 } from "@agilesaas/ai";
 import { featureFlags, getEnv } from "@agilesaas/config";
-import { consumeChatQuota } from "@agilesaas/db";
+import { consumeChatQuota, refundChatQuota } from "@agilesaas/db";
 import { getDb, getSession, rateLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +51,15 @@ export async function POST(req: Request): Promise<Response> {
       { status: 429 },
     );
   }
-  handler ??= build();
-  return handler(req);
+  // A request that fails (bad body, provider error) does not use up a message.
+  const refund = () => refundChatQuota(getDb().db, session.user.id).catch(() => {});
+  try {
+    handler ??= build();
+    const res = await handler(req);
+    if (!res.ok) await refund();
+    return res;
+  } catch (err) {
+    await refund();
+    throw err;
+  }
 }

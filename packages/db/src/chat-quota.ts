@@ -56,3 +56,16 @@ export async function consumeChatQuota(
   if (updated.length > 0) return { allowed: true, limit, used: updated[0]!.count, planId };
   return { allowed: false, limit, used: limit, planId };
 }
+
+/** Give back one message, for a request that failed before it produced an answer. */
+export async function refundChatQuota(
+  db: AnyDatabase,
+  userId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  await db
+    .update(chatUsage)
+    .set({ count: sql`${chatUsage.count} - 1` })
+    .where(and(eq(chatUsage.userId, userId), eq(chatUsage.day, day), sql`${chatUsage.count} > 0`));
+}

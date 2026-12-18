@@ -31,6 +31,7 @@ beforeAll(async () => {
   await t.db.insert(member).values([
     { id: "ma", organizationId: t.orgId, userId: "ua", role: "owner" },
     { id: "mb", organizationId: orgB, userId: "ub", role: "owner" },
+    { id: "mv", organizationId: t.orgId, userId: "ub", role: "member" },
   ]);
 }, 60_000);
 afterAll(() => t.close());
@@ -69,6 +70,19 @@ describe("CRM and ERP routes", () => {
       (await invoices.POST(new Request("http://t/api/erp/invoices", json(invoiceBody)))).status,
     ).toBe(403);
     expect((await inventory.GET(new Request("http://t/api/erp/inventory"))).status).toBe(403);
+  });
+
+  it("lets plain members read but not write", async () => {
+    current = { userId: "ub", activeOrganizationId: t.orgId };
+    const contacts = await import("../src/app/api/crm/contacts/route");
+    const deals = await import("../src/app/api/crm/deals/route");
+    const invoices = await import("../src/app/api/erp/invoices/route");
+    expect((await contacts.GET(new Request("http://t/x"))).status).toBe(200);
+    expect((await invoices.GET(new Request("http://t/x"))).status).toBe(200);
+    const post = (body: unknown) => new Request("http://t/x", json(body));
+    expect((await contacts.POST(post({ name: "Eve" }))).status).toBe(403);
+    expect((await deals.POST(post({ title: "D" }))).status).toBe(403);
+    expect((await invoices.POST(post(invoiceBody))).status).toBe(403);
   });
 
   it("creates and lists contacts, deals and invoices inside the org only", async () => {

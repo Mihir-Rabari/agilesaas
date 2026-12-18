@@ -1,6 +1,6 @@
 import { DEAL_STAGES, DrizzleCrm, dealInput, type DealStage } from "@agilesaas/crm";
 import { clientIp, getAudit, getDb } from "@/lib/server";
-import { readJson, requireOrg } from "@/lib/org-auth";
+import { WRITE_ROLES, readJson, requireOrg } from "@/lib/org-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request): Promise<Response> {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const ctx = await requireOrg(req, "crm-write", { limit: 30, windowMs: 60_000 });
+  const ctx = await requireOrg(req, "crm-write", { limit: 30, windowMs: 60_000 }, WRITE_ROLES);
   if (ctx instanceof Response) return ctx;
   const parsed = dealInput.safeParse(await readJson(req));
   if (!parsed.success) return Response.json({ error: "invalid body" }, { status: 400 });
