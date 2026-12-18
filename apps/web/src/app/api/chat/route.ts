@@ -6,7 +6,8 @@ import {
   resolveModel,
 } from "@agilesaas/ai";
 import { featureFlags, getEnv } from "@agilesaas/config";
-import { getSession, rateLimit } from "@/lib/server";
+import { consumeChatQuota } from "@agilesaas/db";
+import { getDb, getSession, rateLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,6 +40,17 @@ export async function POST(req: Request): Promise<Response> {
   }
   const limited = await rateLimit(req, "chat", { limit: 20, windowMs: 60_000 });
   if (limited) return limited;
+  const session = await getSession(req.headers);
+  if (!session) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const quota = await consumeChatQuota(getDb().db, session.user.id);
+  if (!quota.allowed) {
+    return Response.json(
+      {
+        error: `Daily chat limit reached (${quota.limit} messages on the ${quota.planId} plan). Upgrade your plan or try again tomorrow.`,
+      },
+      { status: 429 },
+    );
+  }
   handler ??= build();
   return handler(req);
 }

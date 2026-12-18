@@ -130,6 +130,47 @@ describe("applyBillingEvent", () => {
     expect(await t.db.select().from(subscriptions)).toHaveLength(1);
   });
 
+  describe("event ordering", () => {
+    const sub = (type: string, at: number, extra = {}) => ({
+      subscriptionId: "sub_1",
+      type: `subscription.${type}`,
+      rawType: `subscription.${type}`,
+      notes: { userId: "u1", planId: "pro" },
+      occurredAt: new Date(at * 1000),
+      ...extra,
+    });
+    const row = async () => (await t.db.select().from(subscriptions))[0];
+
+    it("ignores a stale event delivered after a newer one", async () => {
+      await applyBillingEvent(t.db, "e1", sub("activated", 1000));
+      await applyBillingEvent(t.db, "e2", sub("charged", 3000));
+      // Halted was sent at 2000 but arrives last.
+      await applyBillingEvent(t.db, "e3", sub("halted", 2000));
+      expect(await row()).toMatchObject({ status: "active", lastEventAt: new Date(3000_000) });
+    });
+
+    it("reactivates on a genuinely new charge after halted", async () => {
+      await applyBillingEvent(t.db, "e1", sub("activated", 1000));
+      await applyBillingEvent(t.db, "e2", sub("halted", 2000));
+      expect((await row())?.status).toBe("halted");
+      await applyBillingEvent(t.db, "e3", sub("charged", 3000));
+      expect((await row())?.status).toBe("active");
+    });
+
+    it("keeps cancelled terminal even for a newer charge", async () => {
+      await applyBillingEvent(t.db, "e1", sub("activated", 1000));
+      await applyBillingEvent(t.db, "e2", sub("cancelled", 2000));
+      await applyBillingEvent(t.db, "e3", sub("charged", 3000));
+      expect((await row())?.status).toBe("cancelled");
+    });
+
+    it("stores the provider event time on the claim", async () => {
+      await applyBillingEvent(t.db, "e1", sub("activated", 1000));
+      const [e] = await t.db.select().from(webhookEvents);
+      expect(e?.eventAt).toEqual(new Date(1000_000));
+    });
+  });
+
   it("records unknown events without changing anything", async () => {
     await applyBillingEvent(t.db, "e1", { type: "unknown", rawType: "refund.created" });
     expect(await t.db.select().from(webhookEvents)).toHaveLength(1);

@@ -42,6 +42,7 @@ interface RazorpayEntityNotes {
 
 interface RazorpayWebhookBody {
   event?: string;
+  created_at?: number;
   payload?: {
     payment?: {
       entity?: {
@@ -93,6 +94,10 @@ export function parseRazorpayEvent(rawBody: string): PaymentEvent | null {
     currency: payment?.currency,
     notes: stringNotes(subscription?.notes) ?? stringNotes(payment?.notes),
     currentPeriodEnd: typeof periodEnd === "number" ? new Date(periodEnd * 1000) : undefined,
+    occurredAt:
+      typeof body.created_at === "number" && Number.isFinite(body.created_at)
+        ? new Date(body.created_at * 1000)
+        : undefined,
     raw: body,
   };
 }

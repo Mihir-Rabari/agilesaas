@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyBillingEvent } from "../src/billing";
+import { CHAT_DAILY_LIMITS, consumeChatQuota } from "../src/chat-quota";
 import type { AnyDatabase } from "../src/client";
 import { payments, webhookEvents } from "../src/schema";
 
@@ -142,6 +143,20 @@ export function defineSmokeSuite(
             .from(payments)
             .where(eq(payments.providerPaymentId, payload.paymentId)),
         ).toHaveLength(1);
+      });
+    });
+
+    describe("chat quota", () => {
+      it.skipIf(!concurrent)("never lets parallel requests pass the daily limit", async () => {
+        const userId = uid();
+        await t.db.execute(
+          sql`insert into "user" (id, name, email) values (${userId}, 'Q', ${userId + "@example.com"})`,
+        );
+        const limit = CHAT_DAILY_LIMITS.free!;
+        const results = await Promise.all(
+          Array.from({ length: limit + 5 }, () => consumeChatQuota(t.db, userId)),
+        );
+        expect(results.filter((r) => r.allowed)).toHaveLength(limit);
       });
     });
 

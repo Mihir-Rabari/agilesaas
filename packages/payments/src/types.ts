@@ -49,6 +49,8 @@ export interface PaymentEvent {
   notes?: Record<string, string>;
   /** End of the current billing period, on subscription events. */
   currentPeriodEnd?: Date;
+  /** Provider event time (Razorpay `created_at`), when present. */
+  occurredAt?: Date;
   raw: unknown;
 }
 

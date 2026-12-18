@@ -7,7 +7,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { DEFAULT_MCP_SCOPES } from "@agilesaas/config";
-import { schema, type Database } from "@agilesaas/db";
+import { ensurePersonalOrg, schema, type Database } from "@agilesaas/db";
 import type { AuthConfig } from "./config";
 
 /** Plugin ids enabled for a config. Exposed so apps and tests can inspect the setup. */
@@ -74,6 +74,20 @@ export function createAuth(config: AuthConfig, db: Database) {
         role: { type: "string", required: false, defaultValue: "user", input: false },
       },
     },
+    // Every user gets a personal organization so a payment always has an organization to activate.
+    ...(config.organizations
+      ? {
+          databaseHooks: {
+            user: {
+              create: {
+                after: async (created: { id: string; name?: string | null }) => {
+                  await ensurePersonalOrg(db, created);
+                },
+              },
+            },
+          },
+        }
+      : {}),
     ...(config.sendVerificationEmail
       ? {
           emailVerification: {

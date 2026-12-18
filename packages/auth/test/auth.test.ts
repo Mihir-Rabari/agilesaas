@@ -276,3 +276,20 @@ describe("email verification and role", () => {
     ).rejects.toMatchObject({ status: "FORBIDDEN" });
   });
 });
+
+describe("personal organization", () => {
+  it("creates an owned organization at sign-up", async () => {
+    const auth = await build(
+      defineAuthConfig({ secret: "x".repeat(32), baseURL: "http://localhost:3000" }),
+    );
+    const res = await auth.api.signUpEmail({
+      body: { name: "Org Owner", email: "owner@x.test", password: "correct horse battery" },
+    });
+    const rows = await t.db
+      .select()
+      .from(schema.member)
+      .where(eq(schema.member.userId, res.user.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "owner" });
+  });
+});

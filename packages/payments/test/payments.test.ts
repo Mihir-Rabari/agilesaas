@@ -43,6 +43,15 @@ describe("parseRazorpayEvent", () => {
     expect(parseRazorpayEvent("not json")).toBeNull();
     expect(parseRazorpayEvent("{}")).toBeNull();
   });
+
+  it("reads the event time from created_at", () => {
+    const e = parseRazorpayEvent('{"event":"subscription.charged","created_at":1700000000}');
+    expect(e?.occurredAt).toEqual(new Date(1_700_000_000_000));
+    expect(parseRazorpayEvent('{"event":"subscription.charged"}')?.occurredAt).toBeUndefined();
+    expect(
+      parseRazorpayEvent('{"event":"subscription.charged","created_at":"x"}')?.occurredAt,
+    ).toBeUndefined();
+  });
 });
 
 describe("RazorpayProvider", () => {
