@@ -1,5 +1,6 @@
 import { parseEnv } from "@agilesaas/config";
 import type { Database } from "@agilesaas/db";
+import { createTestDb } from "@agilesaas/db/testing";
 import { describe, expect, it } from "vitest";
 import { authConfigFromEnv, createAuth, defineAuthConfig, enabledPlugins } from "../src";
 
@@ -101,4 +102,27 @@ describe("createAuth", () => {
     const auth = createAuth(config, {} as Database);
     expect(auth.options.disabledPaths).toEqual(["/token"]);
   });
+
+  it("answers 404 on the jwt /token route over HTTP", async () => {
+    const t = await createTestDb();
+    try {
+      const config = defineAuthConfig(
+        { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+        {
+          mcp: {
+            loginPage: "http://localhost:3000/sign-in",
+            consentPage: "http://localhost:3000/consent",
+            resource: "http://localhost:3000/mcp",
+          },
+        },
+      );
+      const auth = createAuth(config, t.db as unknown as Database);
+      const res = await auth.handler(new Request("http://localhost:3000/api/auth/token"));
+      expect(res.status).toBe(404);
+      const jwks = await auth.handler(new Request("http://localhost:3000/api/auth/jwks"));
+      expect(jwks.status).toBe(200);
+    } finally {
+      await t.close();
+    }
+  }, 30_000);
 });

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   ToolNotFoundError,
+  ToolScopeError,
   ToolRegistry,
   chatRoute,
   createExampleAgent,
@@ -21,6 +22,28 @@ describe("ToolRegistry", () => {
     expect(await r.execute("add_numbers", { a: 2, b: 3 })).toEqual({ sum: 5 });
     await expect(r.execute("add_numbers", { a: "x" })).rejects.toThrow();
     await expect(r.execute("nope", {})).rejects.toThrow(ToolNotFoundError);
+  });
+
+  it("enforces requiredScope when the context carries scopes", async () => {
+    const r = new ToolRegistry().register(
+      defineTool({
+        name: "write",
+        description: "d",
+        schema: z.object({}),
+        requiredScope: "tools:write",
+        execute: () => "ok",
+      }),
+    );
+    await expect(r.execute("write", {}, { extra: { scopes: [] } })).rejects.toThrow(ToolScopeError);
+    await expect(r.execute("write", {}, { extra: { scopes: ["tools:read"] } })).rejects.toThrow(
+      /tools:write/,
+    );
+    await expect(r.execute("write", {}, { extra: { scopes: "tools:write" } })).rejects.toThrow(
+      ToolScopeError,
+    );
+    expect(await r.execute("write", {}, { extra: { scopes: ["tools:write"] } })).toBe("ok");
+    // In-process callers without scopes are trusted.
+    expect(await r.execute("write", {})).toBe("ok");
   });
 
   it("rejects duplicates and passes context", async () => {

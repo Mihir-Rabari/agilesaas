@@ -121,6 +121,19 @@ Review items closed in this pass:
 - Web edge middleware warns when `X-Forwarded-For` is shorter than `TRUSTED_PROXY_HOPS` and no longer applies the shared `/api/` rate limit to `/api/payments/webhook`. The webhook handler verifies the signature and deduplicates on the body hash.
 - A test now pins that a new `subscription.charged` event reactivates a halted subscription.
 - The admin MFA text names the cookie cache setting as the control for the two-factor advisory.
+- MCP scopes: `authenticate` moved to `apps/mcp-server/src/authenticate.ts`, drops empty scope entries, and has tests with real signed tokens (valid, wrong audience, expired, no `sub`, no header, garbage). Tools may declare `requiredScope`, which `ToolRegistry.execute` enforces when the context carries `extra.scopes` (always set by the MCP server). The example tools declare none, so any valid token for the resource can call them. Products that add sensitive tools must set `requiredScope` and register matching scopes.
+- OAuth `user_id` FKs on `oauth_access_token`, `oauth_refresh_token` and `oauth_consent` cascade on user delete again (migration `0008_oauth_user_fk_cascade`), with a test.
+- A test posts several entries per account and deletes the organization, covering both cascade paths through the append-only trigger.
+- A test sends `/api/auth/token` through `auth.handler` and expects 404.
+
+Decisions and accepted risks:
+
+- Migration `0005` drops the legacy OAuth tables. Every MCP client must re-consent, and old tokens stop working. The drop is irreversible: take a database snapshot before the production rollout.
+- Deleting an organization erases its ledger accounts, entries and lines (migration `0007`). This is intended for tenant offboarding. Products with financial retention duties must export or archive the ledger first, or soft-delete organizations instead.
+- `refreshTokenReuseInterval: 0` is pinned as an option only. Family revocation on reuse is better-auth behavior and is not exercised end to end here.
+- Consent page values (`client_id`, `scope`, `redirect_uri`) come from the query string and are display only. The form submits only accept or deny, so they cannot change what is granted, but a forged link could show misleading text. Showing server-side pending-request data is a follow-up.
+- `/api/payments/webhook` has no per-IP limit before signature verification. The route rejects bodies over 256 KiB before the HMAC check; the ALB or WAF should rate limit it.
+- Routing all `/.well-known/*` to Better Auth is intended, so discovery documents registered by plugins are reachable.
 
 Not upgraded:
 

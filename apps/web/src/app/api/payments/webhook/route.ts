@@ -4,6 +4,9 @@ import { clientIp, getAudit, getDb, getPayments } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
+/** Razorpay events are a few KB. The route skips the per-IP limit, so cap the body before the HMAC. */
+const MAX_BODY_BYTES = 256 * 1024;
+
 /**
  * Razorpay webhook. Verifies the signature over the raw body, then applies the event to
  * payments and subscriptions once. Replays of the same event id are acknowledged and ignored.
@@ -13,7 +16,14 @@ export async function POST(req: Request): Promise<Response> {
   const payments = getPayments();
   if (!payments) return Response.json({ error: "Payments are not enabled" }, { status: 503 });
 
+  const declared = Number(req.headers.get("content-length") ?? 0);
+  if (declared > MAX_BODY_BYTES) {
+    return Response.json({ error: "payload too large" }, { status: 413 });
+  }
   const raw = await req.text();
+  if (raw.length > MAX_BODY_BYTES) {
+    return Response.json({ error: "payload too large" }, { status: 413 });
+  }
   const event = payments.parseWebhook(raw, req.headers.get("x-razorpay-signature"));
   if (!event) return Response.json({ error: "invalid signature" }, { status: 400 });
 

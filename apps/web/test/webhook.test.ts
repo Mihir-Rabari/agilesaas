@@ -61,6 +61,12 @@ describe("POST /api/payments/webhook", () => {
     expect(await t.db.select().from(payments)).toHaveLength(0);
   });
 
+  it("rejects an oversized body before verifying the signature", async () => {
+    const big = "x".repeat(300 * 1024);
+    const res = await post(big, signRazorpayWebhookForTest(big, SECRET));
+    expect(res.status).toBe(413);
+  });
+
   it("activates the subscription and ignores a replay", async () => {
     const sig = signRazorpayWebhookForTest(body, SECRET);
     const first = await post(body, sig);

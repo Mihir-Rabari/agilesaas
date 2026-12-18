@@ -242,7 +242,7 @@ export const oauthRefreshToken = pgTable("oauth_refresh_token", {
   sessionId: text("session_id").references(() => session.id, { onDelete: "set null" }),
   userId: text("user_id")
     .notNull()
-    .references(() => user.id),
+    .references(() => user.id, { onDelete: "cascade" }),
   referenceId: text("reference_id"),
   authorizationCodeId: text("authorization_code_id"),
   resources: text("resources").array(),
@@ -265,7 +265,7 @@ export const oauthAccessToken = pgTable("oauth_access_token", {
     .notNull()
     .references(() => oauthClient.clientId),
   sessionId: text("session_id").references(() => session.id, { onDelete: "set null" }),
-  userId: text("user_id").references(() => user.id),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
   referenceId: text("reference_id"),
   authorizationCodeId: text("authorization_code_id"),
   resources: text("resources").array(),
@@ -283,7 +283,7 @@ export const oauthConsent = pgTable("oauth_consent", {
   clientId: text("client_id")
     .notNull()
     .references(() => oauthClient.clientId),
-  userId: text("user_id").references(() => user.id),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
   referenceId: text("reference_id"),
   resources: text("resources").array(),
   requestedUserInfoClaims: text("requested_user_info_claims").array(),

@@ -201,6 +201,11 @@ describe("ledger", () => {
 
   it("deletes an organization that has ledger accounts, entries and lines", async () => {
     await expect(t.client.exec("delete from ledger_accounts")).rejects.toThrow(/append-only/);
+    // Several entries per account, so the entry and account cascade paths both have rows to hit.
+    const per = await t.client.query<{ n: number }>(
+      "select min(c)::int as n from (select count(*) as c from ledger_lines group by account_id) x",
+    );
+    expect(per.rows[0]?.n).toBeGreaterThan(1);
     await t.client.exec(`delete from organization where id = '${t.orgId}'`);
     for (const table of ["ledger_lines", "ledger_entries", "ledger_accounts"]) {
       const r = await t.client.query<{ n: number }>(`select count(*)::int as n from ${table}`);

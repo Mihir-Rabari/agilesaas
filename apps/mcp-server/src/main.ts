@@ -4,8 +4,8 @@ import { getEnv } from "@agilesaas/config";
 import { createDb, pingDb } from "@agilesaas/db";
 import { createLogger, initTelemetry } from "@agilesaas/observability";
 import { createRateLimiter } from "@agilesaas/security/redis";
-import { requireMcpAuth } from "@better-auth/mcp";
 import { toNodeHandler } from "better-auth/node";
+import { createAuthenticator } from "./authenticate";
 import { createMcpHttpServer } from "./http";
 
 const env = getEnv();
@@ -45,25 +45,7 @@ const server = createMcpHttpServer({
   rateLimiter: createRateLimiter(env, { limit: MCP_RATE_LIMIT, windowMs: 60_000 }, "mcp"),
   rateLimit: MCP_RATE_LIMIT,
   healthChecks: { db: () => pingDb(handle) },
-  async authenticate(req) {
-    // Verifies the JWT access token (signature, issuer, audience, expiry and DPoP proof when
-    // bound) against this instance's signing keys. The scope check happens per tool.
-    let claims: Parameters<Parameters<typeof requireMcpAuth>[1]>[1] | undefined;
-    const verify = requireMcpAuth(
-      auth,
-      (_req, verified) => {
-        claims = verified;
-        return new Response(null, { status: 204 });
-      },
-      { resource },
-    );
-    const res = await verify(req);
-    if (!claims?.sub || res.status !== 204) return null;
-    return {
-      userId: claims.sub,
-      extra: { clientId: claims.azp, scopes: String(claims.scope ?? "").split(" ") },
-    };
-  },
+  authenticate: createAuthenticator(auth, resource),
   async routes(req, res) {
     const path = new URL(req.url ?? "/", "http://x").pathname;
     if (path.startsWith("/api/auth/")) {

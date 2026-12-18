@@ -57,6 +57,13 @@
       "when": 1797594474131,
       "tag": "0007_ledger_lines_account_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797594804923,
+      "tag": "0008_oauth_user_fk_cascade",
+      "breakpoints": true
     }
   ]
 }
