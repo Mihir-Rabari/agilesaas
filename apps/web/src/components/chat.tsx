@@ -1,12 +1,25 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { useState, type FormEvent } from "react";
 import { Button, Input } from "@agilesaas/ui";
 
 export function Chat() {
-  const { messages, input, handleInputChange, handleSubmit, status, error } = useChat({
-    api: "/api/chat",
+  const [input, setInput] = useState("");
+  const { messages, sendMessage, status, error } = useChat({
+    transport: new DefaultChatTransport({ api: "/api/chat" }),
   });
+  const busy = status === "streaming" || status === "submitted";
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = input.trim();
+    if (!text || busy) return;
+    void sendMessage({ text });
+    setInput("");
+  }
+
   return (
     <div className="flex h-[70vh] max-w-3xl flex-col">
       <div className="flex-1 space-y-4 overflow-y-auto rounded-md border p-4" aria-live="polite">
@@ -16,7 +29,9 @@ export function Chat() {
         {messages.map((m) => (
           <div key={m.id} className={m.role === "user" ? "text-right" : ""}>
             <span className="mb-1 block text-xs uppercase text-muted-foreground">{m.role}</span>
-            <p className="whitespace-pre-wrap">{m.content}</p>
+            <p className="whitespace-pre-wrap">
+              {m.parts.map((part) => (part.type === "text" ? part.text : "")).join("")}
+            </p>
           </div>
         ))}
         {error && (
@@ -28,12 +43,12 @@ export function Chat() {
       <form onSubmit={handleSubmit} className="mt-4 flex gap-2">
         <Input
           value={input}
-          onChange={handleInputChange}
+          onChange={(e) => setInput(e.target.value)}
           placeholder="Message"
           aria-label="Message"
           maxLength={4000}
         />
-        <Button type="submit" disabled={status === "streaming" || status === "submitted"}>
+        <Button type="submit" disabled={busy}>
           Send
         </Button>
       </form>

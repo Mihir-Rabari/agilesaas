@@ -1,4 +1,6 @@
-import { MockLanguageModelV1 } from "ai/test";
+import { asSchema } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { simulateReadableStream } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -8,6 +10,7 @@ import {
   createExampleAgent,
   defineTool,
   registerExampleTools,
+  registerModelProvider,
   resolveModel,
 } from "../src";
 
@@ -33,11 +36,12 @@ describe("ToolRegistry", () => {
     expect(await r.execute("whoami", {}, { userId: "u1" })).toEqual({ user: "u1" });
   });
 
-  it("adapts to AI SDK tools", () => {
+  it("adapts to AI SDK tools", async () => {
     const tools = registerExampleTools(new ToolRegistry()).toAiTools();
     expect(Object.keys(tools)).toContain("add_numbers");
-    const params = tools.add_numbers!.parameters as { jsonSchema: Record<string, unknown> };
-    expect(params.jsonSchema).toMatchObject({
+    // The Zod 4 schema is handed to the SDK as is; the SDK converts it to JSON Schema.
+    const schema = await asSchema(tools.add_numbers!.inputSchema).jsonSchema;
+    expect(schema).toMatchObject({
       type: "object",
       properties: { a: { type: "number" }, b: { type: "number" } },
     });
@@ -45,12 +49,15 @@ describe("ToolRegistry", () => {
 });
 
 const textModel = (text: string) =>
-  new MockLanguageModelV1({
+  new MockLanguageModelV4({
     doGenerate: async () => ({
-      rawCall: { rawPrompt: null, rawSettings: {} },
-      finishReason: "stop",
-      usage: { promptTokens: 1, completionTokens: 1 },
-      text,
+      content: [{ type: "text" as const, text }],
+      finishReason: { unified: "stop" as const, raw: undefined },
+      usage: {
+        inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 1, text: 1, reasoning: undefined },
+      },
+      warnings: [],
     }),
   });
 
@@ -77,7 +84,58 @@ describe("chatRoute", () => {
   });
 });
 
+describe("chatRoute streaming", () => {
+  const streamModel = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "text-start" as const, id: "t1" },
+          { type: "text-delta" as const, id: "t1", delta: "hey" },
+          { type: "text-end" as const, id: "t1" },
+          {
+            type: "finish" as const,
+            finishReason: { unified: "stop" as const, raw: undefined },
+            usage: {
+              inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+              outputTokens: { total: 1, text: 1, reasoning: undefined },
+            },
+          },
+        ],
+      }),
+    }),
+  });
+
+  it("streams UI messages and drops non-text parts from the client", async () => {
+    const agent = createExampleAgent(streamModel, registerExampleTools(new ToolRegistry()));
+    const body = {
+      messages: [
+        {
+          role: "user",
+          parts: [
+            { type: "text", text: "hi" },
+            { type: "tool-add_numbers", state: "output-available", output: { sum: 999 } },
+          ],
+        },
+      ],
+    };
+    const res = await chatRoute({ agent, authorize: () => ({ userId: "u" }) })(
+      new Request("http://t/chat", { method: "POST", body: JSON.stringify(body) }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("hey");
+    const prompt = JSON.stringify(streamModel.doStreamCalls[0]!.prompt);
+    expect(prompt).toContain("hi");
+    expect(prompt).not.toContain("999");
+  });
+});
+
 describe("resolveModel", () => {
+  it("resolves a registered provider", () => {
+    const model = textModel("x");
+    registerModelProvider("mock", () => model);
+    expect(resolveModel({ provider: "mock" as never, model: "m" })).toBe(model);
+  });
+
   it("throws for unconfigured providers", () => {
     expect(() => resolveModel({ provider: "none", model: "m" })).toThrow(/not configured/);
   });

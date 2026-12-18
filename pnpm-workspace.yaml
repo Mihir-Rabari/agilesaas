@@ -11,10 +11,6 @@ allowBuilds:
   protobufjs: false
   posthog-js: false
 
-# Security overrides for transitive dependencies (see docs/status.md, "Dependency audit").
-overrides:
-  jsondiffpatch: ">=0.7.6"
-
 # Accepted audit findings, each documented in docs/status.md ("Dependency audit").
 # better-auth is pinned to ~1.3.34 because 1.4+ dropped the MCP plugin we use.
 audit:
@@ -34,4 +30,6 @@ audit:
 
 permissions:
   posthog-js:
+    skills: false
+  ai:
     skills: false

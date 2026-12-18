@@ -1,10 +1,25 @@
+import { convertToModelMessages, createUIMessageStreamResponse, toUIMessageStream } from "ai";
 import { z } from "zod";
 import type { Agent } from "./agent";
 import type { ToolContext } from "./tools";
 
+const textPart = z.object({ type: z.literal("text"), text: z.string().max(20_000) });
+
+/**
+ * Accepts UI messages from `useChat`. Only plain text parts are trusted: any other part
+ * (tool results, files, reasoning) is dropped so a client cannot forge tool output.
+ */
 const bodySchema = z.object({
   messages: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(20_000) }))
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        parts: z
+          .array(z.union([textPart, z.looseObject({ type: z.string() }).transform(() => null)]))
+          .max(50)
+          .transform((parts) => parts.filter((p): p is z.infer<typeof textPart> => p !== null)),
+      }),
+    )
     .min(1)
     .max(100),
 });
@@ -17,7 +32,7 @@ export interface ChatRouteOptions {
 
 /**
  * Streaming chat handler usable as a Next.js route: `export const POST = chatRoute({...})`.
- * Speaks the AI SDK data stream protocol, so `useChat` works out of the box.
+ * Speaks the AI SDK UI message stream protocol, so `useChat` works out of the box.
  */
 export function chatRoute({ agent, authorize }: ChatRouteOptions) {
   return async function POST(req: Request): Promise<Response> {
@@ -34,6 +49,8 @@ export function chatRoute({ agent, authorize }: ChatRouteOptions) {
     if (!parsed.success) {
       return Response.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
-    return agent.stream(parsed.data.messages, ctx).toDataStreamResponse();
+    const messages = await convertToModelMessages(parsed.data.messages);
+    const result = agent.stream(messages, ctx);
+    return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) });
   };
 }
