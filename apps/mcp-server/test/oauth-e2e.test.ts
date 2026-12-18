@@ -5,7 +5,14 @@ import { createAuth, defineAuthConfig } from "@agilesaas/auth";
 import { oauthClient } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
 import { toNodeHandler } from "better-auth/node";
-import { createHash, randomBytes } from "node:crypto";
+import {
+  createHash,
+  generateKeyPairSync,
+  type KeyObject,
+  randomBytes,
+  randomUUID,
+  sign,
+} from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { z } from "zod";
@@ -122,6 +129,29 @@ async function issueToken(scope: string) {
   const res = await exchange(code, verifier);
   expect(res.status).toBe(200);
   return (await res.json()) as { access_token: string; token_type: string; scope?: string };
+}
+
+/** Builds an ES256 DPoP proof (RFC 9449) for one request. */
+function dpopProof(
+  keys: { publicKey: KeyObject; privateKey: KeyObject },
+  method: string,
+  url: string,
+  accessToken?: string,
+) {
+  const jwk = keys.publicKey.export({ format: "jwk" });
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const input = `${enc({ typ: "dpop+jwt", alg: "ES256", jwk })}.${enc({
+    htm: method,
+    htu: url,
+    iat: Math.floor(Date.now() / 1000),
+    jti: randomUUID(),
+    ...(accessToken ? { ath: createHash("sha256").update(accessToken).digest("base64url") } : {}),
+  })}`;
+  const sig = sign("sha256", Buffer.from(input), {
+    key: keys.privateKey,
+    dsaEncoding: "ieee-p1363",
+  });
+  return `${input}.${sig.toString("base64url")}`;
 }
 
 beforeAll(async () => {
@@ -386,5 +416,102 @@ describe("oauth + mcp end to end", () => {
     } finally {
       await client.close();
     }
+  });
+
+  it("rotates refresh tokens and revokes the family when a used one is replayed", async () => {
+    const { verifier, challenge } = pkce();
+    const code = await obtainCode("openid offline_access tools:read", challenge);
+    const first = await exchange(code, verifier);
+    expect(first.status).toBe(200);
+    const t1 = (await first.json()) as { refresh_token?: string };
+    expect(t1.refresh_token).toBeTruthy();
+
+    const refresh = (token: string) =>
+      fetch(`${origin}/api/auth/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: CLIENT_ID,
+          refresh_token: token,
+          resource,
+        }),
+      });
+
+    const second = await refresh(t1.refresh_token as string);
+    expect(second.status).toBe(200);
+    const t2 = (await second.json()) as { access_token: string; refresh_token?: string };
+    expect(t2.refresh_token).toBeTruthy();
+    expect(t2.refresh_token).not.toBe(t1.refresh_token);
+
+    // Replaying the rotated token is rejected, and it takes the new token down with it.
+    const replay = await refresh(t1.refresh_token as string);
+    expect(replay.status).toBe(400);
+    expect(((await replay.json()) as { error: string }).error).toBe("invalid_grant");
+    const afterReplay = await refresh(t2.refresh_token as string);
+    expect(afterReplay.status).toBe(400);
+  });
+
+  it("binds a DPoP token to its key and rejects it as a bearer token or without a proof", async () => {
+    const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const tokenUrl = `${origin}/api/auth/oauth2/token`;
+    const { verifier, challenge } = pkce();
+    const code = await obtainCode("openid tools:read", challenge);
+    const res = await fetch(tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        dpop: dpopProof(keys, "POST", tokenUrl),
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: CLIENT_ID,
+        code,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT_URI,
+        resource,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const token = (await res.json()) as { access_token: string; token_type: string };
+    expect(token.token_type.toLowerCase()).toBe("dpop");
+    const claims = JSON.parse(
+      Buffer.from(token.access_token.split(".")[1] as string, "base64url").toString("utf8"),
+    ) as { cnf?: { jkt?: string } };
+    expect(claims.cnf?.jkt).toBeTruthy();
+
+    const call = (authorization: string, proof?: string) =>
+      fetch(resource, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization,
+          ...(proof ? { dpop: proof } : {}),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+
+    // Presented as a plain bearer token, or without a proof, or with a proof from another key.
+    expect((await call(`Bearer ${token.access_token}`)).status).toBe(401);
+    expect((await call(`DPoP ${token.access_token}`)).status).toBe(401);
+    const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    expect(
+      (
+        await call(
+          `DPoP ${token.access_token}`,
+          dpopProof(other, "POST", resource, token.access_token),
+        )
+      ).status,
+    ).toBe(401);
+    // The right key and proof gets past authentication.
+    expect(
+      (
+        await call(
+          `DPoP ${token.access_token}`,
+          dpopProof(keys, "POST", resource, token.access_token),
+        )
+      ).status,
+    ).not.toBe(401);
   });
 });

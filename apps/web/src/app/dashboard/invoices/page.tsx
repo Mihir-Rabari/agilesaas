@@ -11,7 +11,8 @@ import {
   TableRow,
 } from "@agilesaas/ui";
 import { InvoiceForm } from "@/components/invoice-form";
-import { resolveOrg } from "@/lib/org-auth";
+import { InvoiceActions } from "@/components/invoice-actions";
+import { WRITE_ROLES, hasRole, resolveOrg } from "@/lib/org-auth";
 import { getDb } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export const metadata = { title: "Invoices" };
 export default async function InvoicesPage() {
   const ctx = await resolveOrg(await headers());
   if (!ctx || ctx === "forbidden") notFound();
+  const canWrite = hasRole(ctx.role, WRITE_ROLES);
   const invoices = await new InvoiceService(getDb().db).list(ctx.orgId);
 
   return (
@@ -34,6 +36,7 @@ export default async function InvoicesPage() {
             <TableHead>Tax</TableHead>
             <TableHead>Total</TableHead>
             <TableHead>PDF</TableHead>
+            {canWrite && <TableHead>Actions</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -54,6 +57,11 @@ export default async function InvoicesPage() {
                   Download
                 </a>
               </TableCell>
+              {canWrite && (
+                <TableCell>
+                  <InvoiceActions id={i.id} status={i.status} />
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>

@@ -5,7 +5,7 @@ import { LedgerService } from "./ledger";
 import { fromMinor, toMinor } from "./money";
 import { calculateTax } from "./tax";
 
-const { crmContacts, erpInvoices } = schema;
+const { crmContacts, erpInvoices, ledgerEntries } = schema;
 
 export const CONTACT_NOT_FOUND = "Contact not found in this organization";
 
@@ -162,20 +162,38 @@ export class InvoiceService {
       .orderBy(desc(erpInvoices.createdAt));
   }
 
+  /**
+   * Moves an invoice along draft -> issued -> paid, or to void from draft or issued. Voiding
+   * posts a reversing ledger entry for the invoice posting in the same transaction. Returns null
+   * when the invoice is not in this organization. Throws on a move the status graph forbids.
+   */
   async transition(orgId: string, id: string, to: InvoiceStatus) {
-    const [current] = await this.db
-      .select()
-      .from(erpInvoices)
-      .where(and(eq(erpInvoices.organizationId, orgId), eq(erpInvoices.id, id)));
-    if (!current) return null;
-    if (!TRANSITIONS[current.status as InvoiceStatus]?.includes(to)) {
-      throw new Error(`Cannot move invoice from ${current.status} to ${to}`);
-    }
-    const [row] = await this.db
-      .update(erpInvoices)
-      .set({ status: to, issuedAt: to === "issued" ? new Date() : current.issuedAt })
-      .where(eq(erpInvoices.id, id))
-      .returning();
-    return row ?? null;
+    return this.db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as AnyDatabase;
+      const [current] = await tx
+        .select()
+        .from(erpInvoices)
+        .where(and(eq(erpInvoices.organizationId, orgId), eq(erpInvoices.id, id)));
+      if (!current) return null;
+      if (!TRANSITIONS[current.status as InvoiceStatus]?.includes(to)) {
+        throw new Error(`Cannot move invoice from ${current.status} to ${to}`);
+      }
+      // The status in the where clause stops two concurrent moves from both succeeding.
+      const [row] = await tx
+        .update(erpInvoices)
+        .set({ status: to, issuedAt: to === "issued" ? new Date() : current.issuedAt })
+        .where(and(eq(erpInvoices.id, id), eq(erpInvoices.status, current.status)))
+        .returning();
+      if (!row) throw new Error(`Cannot move invoice from ${current.status} to ${to}`);
+      if (to === "void") {
+        // Invoices with a zero total have no posting to reverse.
+        const [posting] = await tx
+          .select({ id: ledgerEntries.id })
+          .from(ledgerEntries)
+          .where(and(eq(ledgerEntries.organizationId, orgId), eq(ledgerEntries.reference, id)));
+        if (posting) await new LedgerService(tx).reverse(orgId, posting.id);
+      }
+      return row;
+    });
   }
 }

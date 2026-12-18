@@ -2,7 +2,7 @@
   "id": "FEAT-002",
   "type": "feat",
   "description": "Org-scoped invoice status, inventory writes, deal stage routes and UI; admin guard enforcement test; refresh-token reuse and DPoP tests; CSP nonce evaluation",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "Invoice status transitions (draft/sent/paid/void) in packages/erp, void reverses the ledger entry via LedgerService.reverse; route under apps/web/src/app/api/erp with WRITE_ROLES, rate limit, audit; UI buttons on /dashboard/invoices",
     "Inventory create/update/adjust routes and UI under apps/web (org-scoped, WRITE_ROLES, audit)",
@@ -22,5 +22,5 @@
     "Run the verification chain from context.json for touched areas; commit with a conventional message"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "Invoice statuses are draft/issued/paid/void (existing graph, not 'sent'). transition now runs in a transaction and void reverses the ledger posting. Added routes: invoices/[id]/status, inventory POST, inventory/adjust, crm/deals/[id]/stage, plus /dashboard/inventory and UI controls for write roles. Admin guard scan test added. MCP e2e now covers refresh rotation/replay revocation and DPoP binding (both passed locally). Nonce CSP not adopted: marketing pages are static in next build; documented in docs/security.md. Full chain (lint, typecheck, test, build, prettier, audit:policy) passed. No browser checks done (FEAT-004)."
 }

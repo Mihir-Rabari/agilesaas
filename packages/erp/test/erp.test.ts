@@ -34,6 +34,41 @@ describe("invoices", () => {
     await expect(svc.transition(t.orgId, a.id, "paid")).rejects.toThrow(/Cannot move/);
     expect((await svc.transition(t.orgId, a.id, "issued"))?.issuedAt).toBeInstanceOf(Date);
     expect((await svc.transition(t.orgId, a.id, "paid"))?.status).toBe("paid");
+    // Paid and void are final.
+    await expect(svc.transition(t.orgId, a.id, "void")).rejects.toThrow(/Cannot move/);
+    expect(await svc.transition(t.orgId, "missing", "issued")).toBeNull();
+  });
+
+  it("voiding reverses the ledger posting once and leaves the books balanced", async () => {
+    const svc = new InvoiceService(t.db);
+    const ledger = new LedgerService(t.db);
+    const inv = await svc.create(t.orgId, {
+      currency: "USD",
+      lineItems: [{ description: "Work", quantity: 1, unitPrice: 100, taxRate: 10 }],
+    });
+    const before = await ledger.trialBalance(t.orgId, "USD");
+    expect(before.find((r) => r.code === "1100")?.balance).toBe(11000);
+
+    expect((await svc.transition(t.orgId, inv.id, "void"))?.status).toBe("void");
+    const after = await ledger.trialBalance(t.orgId, "USD");
+    for (const code of ["1100", "4000", "2100"]) {
+      expect(after.find((r) => r.code === code)?.balance).toBe(0);
+    }
+    expect(await ledger.isBalanced(t.orgId)).toBe(true);
+    const reversals = await t.db
+      .select()
+      .from(schema.ledgerEntries)
+      .where(eq(schema.ledgerEntries.organizationId, t.orgId));
+    expect(reversals.filter((e) => e.memo.startsWith("Reversal of: Invoice")).length).toBe(1);
+    await expect(svc.transition(t.orgId, inv.id, "void")).rejects.toThrow(/Cannot move/);
+  });
+
+  it("voids a draft with no total without a ledger entry", async () => {
+    const svc = new InvoiceService(t.db);
+    const free = await svc.create(t.orgId, {
+      lineItems: [{ description: "Gift", quantity: 1, unitPrice: 0 }],
+    });
+    expect((await svc.transition(t.orgId, free.id, "void"))?.status).toBe("void");
   });
 });
 

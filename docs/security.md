@@ -27,7 +27,7 @@ Scopes follow `tools:<verb>`. `tools:read` is for tools that only read data and 
 
 ## Known trade-offs
 
-- **CSP `script-src 'unsafe-inline'`.** Next.js injects inline bootstrap scripts. Removing the directive needs per-request nonces, which forces dynamic rendering and loses static pages for SEO. Web and admin both accept this. Every other directive stays strict. The reasoning is documented in `apps/web/src/lib/security.ts`.
+- **CSP `script-src 'unsafe-inline'`.** Next.js injects inline bootstrap scripts. Removing the directive needs per-request nonces, which forces dynamic rendering and loses static pages for SEO. Web and admin both accept this. Every other directive stays strict. The reasoning is documented in `apps/web/src/lib/security.ts`. Evaluated again against `next build` output: the marketing pages (`/`, `/about`, `/blog`, `/contact`) are prerendered static, so nonces would turn them into server-rendered pages and drop static caching. Nonces were not adopted. Revisit if the public pages move behind dynamic rendering anyway, or if Next.js supports hash-based CSP for static output.
 - **Per-instance rate limiter** in web middleware. Use the WAF rate rule for cross-replica protection until the Redis limiter is wired in.
 - **Admin MFA** is enforced for users who have two-factor enabled. There is no enrollment screen, so enrolling needs a direct call to the Better Auth API.
 - **Migration job credentials** are stored in Secrets Manager next to the app secrets. Restrict who can read `MIGRATION_DATABASE_URL` and `APP_DB_PASSWORD`, and do not attach them to any ECS service. Terraform state holds both passwords.

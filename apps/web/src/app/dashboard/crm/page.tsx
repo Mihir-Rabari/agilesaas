@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { DrizzleCrm } from "@agilesaas/crm";
+import { DEAL_STAGES, DrizzleCrm } from "@agilesaas/crm";
 import {
   Badge,
   Table,
@@ -11,7 +11,8 @@ import {
   TableRow,
 } from "@agilesaas/ui";
 import { CrmContactForm } from "@/components/crm-contact-form";
-import { resolveOrg } from "@/lib/org-auth";
+import { DealStageSelect } from "@/components/deal-stage-select";
+import { WRITE_ROLES, hasRole, resolveOrg } from "@/lib/org-auth";
 import { getDb } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export const metadata = { title: "CRM" };
 export default async function CrmPage() {
   const ctx = await resolveOrg(await headers());
   if (!ctx || ctx === "forbidden") notFound();
+  const canWrite = hasRole(ctx.role, WRITE_ROLES);
   const crm = new DrizzleCrm(getDb().db);
   const [contacts, deals] = await Promise.all([
     crm.listContacts(ctx.orgId),
@@ -69,7 +71,11 @@ export default async function CrmPage() {
                   {d.currency} {d.amount}
                 </TableCell>
                 <TableCell>
-                  <Badge>{d.stage}</Badge>
+                  {canWrite ? (
+                    <DealStageSelect id={d.id} stage={d.stage} stages={DEAL_STAGES} />
+                  ) : (
+                    <Badge>{d.stage}</Badge>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
