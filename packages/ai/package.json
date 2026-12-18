@@ -14,11 +14,11 @@
   },
   "dependencies": {
     "@agilesaas/config": "workspace:*",
-    "ai": "^4.3.0",
-    "@ai-sdk/amazon-bedrock": "^1.1.6",
-    "zod": "^3.25.0"
+    "@ai-sdk/amazon-bedrock": "^5.0.165",
+    "ai": "^7.1.10",
+    "zod": "^4.6.0"
   },
   "devDependencies": {
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

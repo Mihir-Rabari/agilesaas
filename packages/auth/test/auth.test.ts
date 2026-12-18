@@ -1,5 +1,6 @@
 import { parseEnv } from "@agilesaas/config";
 import type { Database } from "@agilesaas/db";
+import { createTestDb } from "@agilesaas/db/testing";
 import { describe, expect, it } from "vitest";
 import { authConfigFromEnv, createAuth, defineAuthConfig, enabledPlugins } from "../src";
 
@@ -48,11 +49,20 @@ describe("createAuth", () => {
   it("builds an auth instance with plugin endpoints (no DB connection needed)", () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
-      { mfa: true, passkey: true, mcp: { loginPage: "http://localhost:3000/sign-in" } },
+      {
+        mfa: true,
+        passkey: true,
+        mcp: {
+          loginPage: "http://localhost:3000/sign-in",
+          consentPage: "http://localhost:3000/consent",
+          resource: "http://localhost:3000/mcp",
+        },
+      },
     );
     const auth = createAuth(config, {} as Database);
     expect(typeof auth.handler).toBe("function");
-    expect(typeof auth.api.getMcpSession).toBe("function");
+    expect(typeof auth.api.oauth2Consent).toBe("function");
+    expect(typeof auth.api.getJwks).toBe("function");
     expect(typeof auth.api.createOrganization).toBe("function");
   });
 
@@ -69,7 +79,7 @@ describe("createAuth", () => {
     expect(auth.options.emailAndPassword?.disableSignUp).toBe(true);
   });
 
-  it("keeps the session cookie cache disabled (GHSA-xg6x-h9c9-2m83 ignore depends on it)", () => {
+  it("keeps the session cookie cache disabled (admin MFA checks do not rely on a cached session)", () => {
     const config = defineAuthConfig(
       { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
       { mfa: true },
@@ -77,4 +87,42 @@ describe("createAuth", () => {
     const auth = createAuth(config, {} as Database);
     expect(auth.options.session?.cookieCache?.enabled).toBe(false);
   });
+
+  it("disables the jwt plugin /token route when MCP is on", () => {
+    const config = defineAuthConfig(
+      { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+      {
+        mcp: {
+          loginPage: "http://localhost:3000/sign-in",
+          consentPage: "http://localhost:3000/consent",
+          resource: "http://localhost:3000/mcp",
+        },
+      },
+    );
+    const auth = createAuth(config, {} as Database);
+    expect(auth.options.disabledPaths).toEqual(["/token"]);
+  });
+
+  it("answers 404 on the jwt /token route over HTTP", async () => {
+    const t = await createTestDb();
+    try {
+      const config = defineAuthConfig(
+        { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+        {
+          mcp: {
+            loginPage: "http://localhost:3000/sign-in",
+            consentPage: "http://localhost:3000/consent",
+            resource: "http://localhost:3000/mcp",
+          },
+        },
+      );
+      const auth = createAuth(config, t.db as unknown as Database);
+      const res = await auth.handler(new Request("http://localhost:3000/api/auth/token"));
+      expect(res.status).toBe(404);
+      const jwks = await auth.handler(new Request("http://localhost:3000/api/auth/jwks"));
+      expect(jwks.status).toBe(200);
+    } finally {
+      await t.close();
+    }
+  }, 30_000);
 });

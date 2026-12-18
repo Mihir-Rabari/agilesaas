@@ -5,6 +5,7 @@ import { createDb, pingDb } from "@agilesaas/db";
 import { createLogger, initTelemetry } from "@agilesaas/observability";
 import { createRateLimiter } from "@agilesaas/security/redis";
 import { toNodeHandler } from "better-auth/node";
+import { createAuthenticator } from "./authenticate";
 import { createMcpHttpServer } from "./http";
 
 const env = getEnv();
@@ -15,8 +16,16 @@ const shutdownTelemetry = initTelemetry({
 });
 
 const handle = createDb(env.DATABASE_URL);
+// The protected resource identifier. Access tokens must carry it as their audience.
+const resource = `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/mcp`;
 const auth = createAuth(
-  authConfigFromEnv(env, { mcp: { loginPage: `${env.APP_URL}/sign-in` } }),
+  authConfigFromEnv(env, {
+    mcp: {
+      loginPage: `${env.APP_URL}/sign-in`,
+      consentPage: `${env.APP_URL}/consent`,
+      resource,
+    },
+  }),
   handle.db,
 );
 const authNode = toNodeHandler(auth);
@@ -36,26 +45,17 @@ const server = createMcpHttpServer({
   rateLimiter: createRateLimiter(env, { limit: MCP_RATE_LIMIT, windowMs: 60_000 }, "mcp"),
   rateLimit: MCP_RATE_LIMIT,
   healthChecks: { db: () => pingDb(handle) },
-  async authenticate(req) {
-    const session = await auth.api.getMcpSession({ headers: req.headers });
-    return session
-      ? { userId: session.userId, extra: { clientId: session.clientId, scopes: session.scopes } }
-      : null;
-  },
+  authenticate: createAuthenticator(auth, resource),
   async routes(req, res) {
     const path = new URL(req.url ?? "/", "http://x").pathname;
     if (path.startsWith("/api/auth/")) {
       await authNode(req, res);
       return true;
     }
-    if (path === "/.well-known/oauth-authorization-server") {
-      const body = await auth.api.getMcpOAuthConfig();
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
-      return true;
-    }
-    if (path === "/.well-known/oauth-protected-resource") {
-      const body = await auth.api.getMCPProtectedResource();
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    // OAuth discovery documents (RFC 8414, RFC 9728, OpenID configuration) are served by the
+    // Better Auth handler.
+    if (path.startsWith("/.well-known/")) {
+      await authNode(req, res);
       return true;
     }
     return false;

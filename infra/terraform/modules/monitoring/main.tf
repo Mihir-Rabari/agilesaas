@@ -112,7 +112,7 @@ resource "aws_cloudwatch_dashboard" "this" {
         height = 6
         properties = {
           title  = "${k} CPU and memory"
-          region = data.aws_region.current.name
+          region = data.aws_region.current.region
           view   = "timeSeries"
           stat   = "Average"
           period = 300
@@ -130,7 +130,7 @@ resource "aws_cloudwatch_dashboard" "this" {
         height = 6
         properties = {
           title  = "ALB requests and 5xx"
-          region = data.aws_region.current.name
+          region = data.aws_region.current.region
           view   = "timeSeries"
           stat   = "Sum"
           period = 300
@@ -147,7 +147,7 @@ resource "aws_cloudwatch_dashboard" "this" {
         height = 6
         properties = {
           title  = "RDS CPU and connections"
-          region = data.aws_region.current.name
+          region = data.aws_region.current.region
           view   = "timeSeries"
           stat   = "Average"
           period = 300

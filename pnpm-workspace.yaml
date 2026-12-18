@@ -11,28 +11,13 @@ allowBuilds:
   protobufjs: false
   posthog-js: false
 
-# Security overrides for transitive dependencies (see docs/status.md, "Dependency audit").
+# better-auth auto-installs drizzle-kit as a peer. drizzle-kit 0.31 pulls @esbuild-kit/core-utils,
+# which pins esbuild 0.18 (GHSA-67mh-4wv8-2f99). Use a patched esbuild for that dev-time loader.
 overrides:
-  postcss: ">=8.5.18"
-  jsondiffpatch: ">=0.7.6"
-  "@opentelemetry/propagator-jaeger": ">=2.12.1"
-  "protobufjs@^8": ">=8.8.0"
+  "@esbuild-kit/core-utils>esbuild": "^0.28.2"
 
-# Accepted audit findings, each documented in docs/status.md ("Dependency audit").
-# better-auth is pinned to ~1.3.34 because 1.4+ dropped the MCP plugin we use.
-# zod 3.x has no patched release (fix exists only in 4.x, a breaking major).
-audit:
-  ignore:
-    - GHSA-x732-6j76-qmhm
-    - GHSA-xg6x-h9c9-2m83
-    - GHSA-p6v2-xcpg-h6xw
-    - GHSA-9h47-pqcx-hjr4
-    - GHSA-86j7-9j95-vpqj
-    - GHSA-7w99-5wm4-3g79
-    - GHSA-g38m-r43w-p2q7
-    - GHSA-fmh4-wcc4-5jm3
-    - GHSA-pw9m-5jxm-xr6h
-    - GHSA-qq9h-g4jm-xgf3
-    - GHSA-569q-mpph-wgww
-    - GHSA-q84f-53jg-9ppm
-    - GHSA-mrhx-c7xc-m3w5
+permissions:
+  posthog-js:
+    skills: false
+  ai:
+    skills: false

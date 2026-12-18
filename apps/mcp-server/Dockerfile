@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root: docker build -f apps/mcp-server/Dockerfile -t agilesaas-mcp .
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 RUN npm install -g pnpm@12.28.0
 WORKDIR /repo
 
@@ -15,7 +15,7 @@ COPY tsconfig.base.json ./
 COPY apps/mcp-server apps/mcp-server
 RUN pnpm --filter @agilesaas/mcp-server build
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 ENV NODE_ENV=production MCP_PORT=3100
 WORKDIR /repo
 RUN addgroup -S app && adduser -S app -G app

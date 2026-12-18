@@ -15,9 +15,9 @@
   "dependencies": {
     "@agilesaas/db": "workspace:*",
     "drizzle-orm": "^0.45.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.0"
   },
   "devDependencies": {
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

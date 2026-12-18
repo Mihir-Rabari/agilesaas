@@ -40,6 +40,23 @@ export function assertBalanced(lines: { debit: number; credit: number }[]): void
   if (debit !== credit) throw new Error(`Entry does not balance: debit ${debit}, credit ${credit}`);
 }
 
+/** Walks the cause chain for a unique violation (SQLSTATE 23505) on the reversal_of index. */
+export function isReversalConflict(err: unknown): boolean {
+  for (
+    let e = err as Record<string, unknown> | undefined, i = 0;
+    e && i < 5;
+    i++, e = e.cause as never
+  ) {
+    if (
+      e.code === "23505" &&
+      (e.constraint === "ledger_entries_reversal_of_idx" ||
+        e.constraint_name === "ledger_entries_reversal_of_idx")
+    )
+      return true;
+  }
+  return false;
+}
+
 export interface TrialBalanceRow {
   code: string;
   name: string;
@@ -138,8 +155,8 @@ export class LedgerService {
           entry.id,
         );
       } catch (err) {
-        if (JSON.stringify(err, Object.getOwnPropertyNames(err)).includes("reversal_of_idx")) {
-          throw new Error("Entry is already reversed");
+        if (isReversalConflict(err)) {
+          throw new Error("Entry is already reversed", { cause: err });
         }
         throw err;
       }

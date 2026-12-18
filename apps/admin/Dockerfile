@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root: docker build -f apps/admin/Dockerfile -t agilesaas-admin .
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 RUN npm install -g pnpm@12.28.0
 WORKDIR /repo
 
@@ -16,7 +16,7 @@ COPY apps/admin apps/admin
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @agilesaas/admin build
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3001 HOSTNAME=0.0.0.0
 WORKDIR /app
 RUN addgroup -S app && adduser -S app -G app

@@ -17,8 +17,11 @@ export interface AuthConfig {
   passkey: boolean;
   /** Cookie name prefix. Use a distinct value per app that shares a host (for example the admin app). */
   cookiePrefix?: string;
-  /** When set, Better Auth acts as the OAuth provider for MCP clients. */
-  mcp: false | { loginPage: string };
+  /**
+   * When set, Better Auth acts as the OAuth 2.1 provider for MCP clients (`@better-auth/mcp`).
+   * `resource` is the public URL of the MCP endpoint. Issued tokens are bound to it.
+   */
+  mcp: false | { loginPage: string; consentPage: string; resource: string };
 }
 
 /** Sensible defaults. Override any part per product. */
@@ -65,7 +68,13 @@ export function authConfigFromEnv(env: Env, overrides: Partial<AuthConfig> = {})
       organizations: flags.organizations,
       mfa: flags.mfa,
       passkey: flags.passkey,
-      mcp: flags.mcp ? { loginPage: `${env.BETTER_AUTH_URL}/sign-in` } : false,
+      mcp: flags.mcp
+        ? {
+            loginPage: `${env.BETTER_AUTH_URL}/sign-in`,
+            consentPage: `${env.BETTER_AUTH_URL}/consent`,
+            resource: `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/mcp`,
+          }
+        : false,
       ...overrides,
     },
   );

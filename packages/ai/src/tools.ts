@@ -13,12 +13,25 @@ export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   description: string;
   /** Zod schema of the input. Must be a z.object for MCP compatibility. */
   schema: S;
+  /**
+   * OAuth scope a caller must hold. Checked in `ToolRegistry.execute` whenever the context
+   * carries `extra.scopes` (the MCP server always sets it). Contexts without `extra.scopes`
+   * are in-process and trusted, so they skip the check.
+   */
+  requiredScope?: string;
   execute(input: z.infer<S>, ctx: ToolContext): Promise<unknown> | unknown;
 }
 
 /** Helper that preserves schema inference. */
 export function defineTool<S extends z.ZodTypeAny>(def: ToolDefinition<S>): ToolDefinition<S> {
   return def;
+}
+
+export class ToolScopeError extends Error {
+  constructor(name: string, scope: string) {
+    super(`Tool ${name} requires scope: ${scope}`);
+    this.name = "ToolScopeError";
+  }
 }
 
 export class ToolNotFoundError extends Error {
@@ -57,6 +70,11 @@ export class ToolRegistry {
   async execute(name: string, input: unknown, ctx: ToolContext = {}): Promise<unknown> {
     const def = this.tools.get(name);
     if (!def) throw new ToolNotFoundError(name);
+    const scopes = ctx.extra?.scopes;
+    if (def.requiredScope && scopes !== undefined) {
+      const held = Array.isArray(scopes) ? scopes : [];
+      if (!held.includes(def.requiredScope)) throw new ToolScopeError(name, def.requiredScope);
+    }
     const parsed = def.schema.parse(input);
     return def.execute(parsed, ctx);
   }
@@ -68,7 +86,7 @@ export class ToolRegistry {
         def.name,
         tool({
           description: def.description,
-          parameters: def.schema,
+          inputSchema: def.schema,
           execute: async (input: unknown) => def.execute(input, ctx),
         }),
       ]),

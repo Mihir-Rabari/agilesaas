@@ -1,7 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { mcp, organization, twoFactor } from "better-auth/plugins";
-import { passkey } from "better-auth/plugins/passkey";
+import { jwt, organization, twoFactor } from "better-auth/plugins";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import { passkey } from "@better-auth/passkey";
 import { schema, type Database } from "@agilesaas/db";
 import type { AuthConfig } from "./config";
 
@@ -28,13 +31,30 @@ export function createAuth(config: AuthConfig, db: Database) {
       }),
     );
   }
-  if (config.mcp) plugins.push(mcp({ loginPage: config.mcp.loginPage }));
+  if (config.mcp) {
+    // The MCP plugin is the OAuth 2.1 provider. Access tokens are JWTs signed by the jwt plugin,
+    // bound to `resource`. Clients identify themselves with Client ID Metadata Documents, and
+    // dynamic client registration stays off.
+    plugins.push(
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        loginPage: config.mcp.loginPage,
+        consentPage: config.mcp.consentPage,
+        resource: config.mcp.resource,
+        // Strict replay handling: a reused refresh token revokes the family.
+        refreshTokenReuseInterval: 0,
+      }),
+      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    );
+  }
 
   return betterAuth({
     appName: config.appName,
     secret: config.secret,
     baseURL: config.baseURL,
     trustedOrigins: config.trustedOrigins,
+    // The jwt plugin's /token route would hand session JWTs signed with the access token key.
+    ...(config.mcp ? { disabledPaths: ["/token"] } : {}),
     database: drizzleAdapter(db, { provider: "pg", schema }),
     emailAndPassword: {
       enabled: config.emailPassword.enabled,
@@ -42,9 +62,8 @@ export function createAuth(config: AuthConfig, db: Database) {
       disableSignUp: config.emailPassword.disableSignUp ?? false,
     },
     socialProviders: config.socialProviders,
-    // Keep the session cookie cache off. better-auth < 1.4.9 can treat a session as fully
-    // authenticated before the second factor completes when it is on (GHSA-xg6x-h9c9-2m83).
-    // The audit ignore for that advisory depends on this staying disabled.
+    // Keep the session cookie cache off. The admin app re-reads MFA state from the database
+    // and a test pins this setting.
     session: { cookieCache: { enabled: false } },
     ...(config.cookiePrefix ? { advanced: { cookiePrefix: config.cookiePrefix } } : {}),
     plugins,
