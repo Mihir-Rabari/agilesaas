@@ -30,9 +30,9 @@ export interface AuthConfig {
         /** Scopes clients may request. Defaults to `DEFAULT_MCP_SCOPES` (identity plus `tools:*`). */
         scopes?: string[];
         /**
-         * Transport used to fetch client metadata documents. Leave unset in production: the
-         * default pins the resolved address and refuses private and loopback hosts. Tests
-         * inject a fake that serves documents from a local server.
+         * Transport used to fetch client metadata documents. Test only: `createAuth` throws if
+         * this is set while `NODE_ENV` is `production`, because it replaces the default that
+         * pins the resolved address and refuses private and loopback hosts (SSRF protection).
          */
         fetchClientMetadataResource?: typeof import("@better-auth/cimd/node").fetchClientMetadataResource;
       };

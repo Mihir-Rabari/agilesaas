@@ -18,7 +18,7 @@ export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   schema: S;
   /**
    * OAuth scope a caller must hold, following `tools:<verb>` (see `TOOL_SCOPES`). Checked in `ToolRegistry.execute` whenever the context
-   * carries `extra.scopes` (the MCP server always sets it). Contexts without `extra.scopes`
+   * carries `extra.scopes` (the MCP server always sets it). Required for MCP: see `assertAllScoped`. Contexts without `extra.scopes`
    * are in-process and trusted, so they skip the check.
    */
   requiredScope?: string;
@@ -34,6 +34,14 @@ export class ToolScopeError extends Error {
   constructor(name: string, scope: string) {
     super(`Tool ${name} requires scope: ${scope}`);
     this.name = "ToolScopeError";
+  }
+}
+
+/** Thrown when a registry is exposed over MCP while some tool has no `requiredScope`. */
+export class ToolUnscopedError extends Error {
+  constructor(names: string[]) {
+    super(`Tools exposed over MCP must declare requiredScope: ${names.join(", ")}`);
+    this.name = "ToolUnscopedError";
   }
 }
 
@@ -69,12 +77,31 @@ export class ToolRegistry {
     return [...this.tools.values()];
   }
 
+  /** Names of tools that declare no `requiredScope`. */
+  unscopedTools(): string[] {
+    return this.list()
+      .filter((d) => !d.requiredScope)
+      .map((d) => d.name);
+  }
+
+  /**
+   * Throw `ToolUnscopedError` if any tool lacks a `requiredScope`. Call this before exposing the
+   * registry over MCP. The in-process AI path does not need it.
+   */
+  assertAllScoped(): this {
+    const missing = this.unscopedTools();
+    if (missing.length > 0) throw new ToolUnscopedError(missing);
+    return this;
+  }
+
   /** Validate input against the tool schema, then run it. Throws ZodError on bad input. */
   async execute(name: string, input: unknown, ctx: ToolContext = {}): Promise<unknown> {
     const def = this.tools.get(name);
     if (!def) throw new ToolNotFoundError(name);
     const scopes = ctx.extra?.scopes;
-    if (def.requiredScope && scopes !== undefined) {
+    if (scopes !== undefined) {
+      // Fail closed: a tool with no requiredScope is not callable by a scoped (MCP) caller.
+      if (!def.requiredScope) throw new ToolScopeError(name, "(none declared)");
       const held = Array.isArray(scopes) ? scopes : [];
       if (!held.includes(def.requiredScope)) throw new ToolScopeError(name, def.requiredScope);
     }

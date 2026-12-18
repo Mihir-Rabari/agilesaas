@@ -8,7 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAuthenticator } from "../src/authenticate";
 import { createMcpHttpServer } from "../src/http";
 
@@ -216,6 +216,10 @@ afterAll(async () => {
   await closeDb();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("oauth + mcp end to end", () => {
   it("advertises the protected resource and the authorization server", async () => {
     const res = await fetch(`${origin}/.well-known/oauth-authorization-server/api/auth`);
@@ -325,5 +329,47 @@ describe("oauth + mcp end to end", () => {
     expect(location).toContain("error=");
     expect(location).not.toContain("code=");
     expect(location).not.toContain("127.0.0.1:1/evil");
+  });
+
+  it("answers 401 once the access token has expired", async () => {
+    const token = await issueToken("openid tools:read");
+    const call = () =>
+      fetch(resource, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+    // Control: the same token is accepted now.
+    expect((await call()).status).not.toBe(401);
+    const claims = JSON.parse(
+      Buffer.from(token.access_token.split(".")[1] as string, "base64url").toString("utf8"),
+    ) as { exp: number };
+    // Move only the clock (the server runs in this process) past `exp`.
+    vi.useFakeTimers({ toFake: ["Date"], now: (claims.exp + 60) * 1000 });
+    expect((await call()).status).toBe(401);
+  });
+
+  it("lets a tools:write only grant call write tools but not read tools", async () => {
+    // Scopes are independent: tools:write does not imply tools:read (docs/security.md).
+    const token = await issueToken("openid tools:write");
+    const client = await mcpClient(token.access_token);
+    try {
+      const save = await client.callTool({ name: "save_note", arguments: {} });
+      expect(save.isError).toBeFalsy();
+      for (const [name, args] of [
+        ["get_current_time", {}],
+        ["add_numbers", { a: 1, b: 1 }],
+      ] as const) {
+        const res = await client.callTool({ name, arguments: args });
+        expect(res.isError).toBe(true);
+        expect(JSON.stringify(res.content)).toContain("tools:read");
+      }
+    } finally {
+      await client.close();
+    }
   });
 });

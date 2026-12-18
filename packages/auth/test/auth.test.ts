@@ -1,7 +1,7 @@
 import { parseEnv } from "@agilesaas/config";
 import type { Database } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authConfigFromEnv, createAuth, defineAuthConfig, enabledPlugins } from "../src";
 
 const base = { BETTER_AUTH_SECRET: "s".repeat(32) };
@@ -140,6 +140,26 @@ describe("createAuth", () => {
       expect(res.status).toBe(404);
       const jwks = await auth.handler(new Request("http://localhost:3000/api/auth/jwks"));
       expect(jwks.status).toBe(200);
+    }
+  });
+
+  it("refuses the injected CIMD transport when NODE_ENV is production", () => {
+    const config = defineAuthConfig(
+      { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+      {
+        mcp: {
+          loginPage: "http://localhost:3000/sign-in",
+          consentPage: "http://localhost:3000/consent",
+          resource: "http://localhost:3000/mcp",
+          fetchClientMetadataResource: async () => new Response("{}"),
+        },
+      },
+    );
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect(() => createAuth(config, t.db as unknown as Database)).toThrow(/test only/);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

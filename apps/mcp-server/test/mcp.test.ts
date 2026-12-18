@@ -16,6 +16,7 @@ beforeAll(async () => {
       name: "whoami",
       description: "Return the caller id",
       schema: z.object({}),
+      requiredScope: "tools:read",
       execute: (_i, ctx) => ({ userId: ctx.userId }),
     }),
   );
@@ -37,6 +38,19 @@ beforeAll(async () => {
 afterAll(() => new Promise((r) => server.close(r)));
 
 describe("mcp http server", () => {
+  it("refuses to start with a tool that has no requiredScope", () => {
+    const registry = new ToolRegistry().register(
+      defineTool({ name: "open", description: "d", schema: z.object({}), execute: () => "ok" }),
+    );
+    expect(() =>
+      createMcpHttpServer({
+        registry,
+        baseUrl: "http://localhost",
+        authenticate: async () => null,
+      }),
+    ).toThrow(/open/);
+  });
+
   it("serves health endpoints", async () => {
     expect((await fetch(`${url}/healthz`)).status).toBe(200);
     expect((await fetch(`${url}/readyz`)).status).toBe(200);
