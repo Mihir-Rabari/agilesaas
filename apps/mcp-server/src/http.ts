@@ -2,9 +2,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { ToolContext, ToolRegistry } from "@agilesaas/ai";
 import {
   getRequestId,
+  getTraceContext,
   liveness,
   readiness,
   REQUEST_ID_HEADER,
+  traceHttp,
   type HealthCheck,
 } from "@agilesaas/observability";
 import {
@@ -111,7 +113,7 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
     return true;
   }
 
-  return createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const requestId = getRequestId(req.headers as Record<string, string | undefined>);
     res.setHeader(REQUEST_ID_HEADER, requestId);
     res.setHeader("x-content-type-options", "nosniff");
@@ -175,8 +177,17 @@ export function createMcpHttpServer(opts: McpAppOptions): Server {
           .writeHead(status, { "content-type": "application/json" })
           .end(JSON.stringify({ error: status === 500 ? "internal error" : (e as Error).message }));
       }
-      if (status === 500)
-        console.error(JSON.stringify({ level: "error", requestId, msg: String(e) }));
+      if (status === 500) {
+        // One JSON line with level "error" and the trace id, matched by the log metric filter.
+        console.error(
+          JSON.stringify({ level: "error", requestId, ...getTraceContext(), msg: String(e) }),
+        );
+      }
     }
+  };
+
+  return createServer((req, res) => {
+    const path = (req.url ?? "/").split("?")[0] || "/";
+    return traceHttp({ method: req.method ?? "GET", path }, res, () => handle(req, res));
   });
 }

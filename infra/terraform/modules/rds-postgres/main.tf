@@ -29,6 +29,36 @@ resource "aws_vpc_security_group_ingress_rule" "from_services" {
   to_port                      = 5432
 }
 
+# Statement logging stays off. `pnpm db:migrate` runs `alter role ... password '<APP_DB_PASSWORD>'` on
+# every deploy, so `log_statement = ddl` or `all` would write the app role password to the Postgres
+# log. `mod` is not a safe choice either: it does not log `alter role` today, but it would the day
+# someone moves the statement. `none` is the Postgres default. It is pinned here so a console change
+# shows as drift. Change it only after the migrator stops sending the password in SQL text.
+resource "aws_db_parameter_group" "this" {
+  name_prefix = "${var.name}-"
+  family      = "postgres${split(".", var.engine_version)[0]}"
+  description = "${var.name} Postgres parameters"
+
+  parameter {
+    name  = "log_statement"
+    value = "none"
+  }
+
+  # By default Postgres repeats the text of a statement that raised an error (level ERROR). A failed
+  # `alter role` would then log the password. PANIC means only a crash logs statement text. The cost
+  # is that ordinary query errors no longer show the SQL, so debug those from the app logs.
+  parameter {
+    name  = "log_min_error_statement"
+    value = "panic"
+  }
+
+  tags = var.tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_db_instance" "this" {
   identifier                   = var.name
   engine                       = "postgres"
@@ -42,6 +72,7 @@ resource "aws_db_instance" "this" {
   username                     = var.username
   password                     = random_password.master.result
   db_subnet_group_name         = var.db_subnet_group_name
+  parameter_group_name         = aws_db_parameter_group.this.name
   vpc_security_group_ids       = [aws_security_group.db.id]
   publicly_accessible          = false
   multi_az                     = var.multi_az

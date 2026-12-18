@@ -124,6 +124,12 @@ variable "cloudfront_certificate_arn" {
   default     = ""
 }
 
+variable "enable_tracing" {
+  description = "Run the ADOT collector sidecar in every service and send traces to X-Ray."
+  type        = bool
+  default     = true
+}
+
 variable "alarm_email" {
   type    = string
   default = ""

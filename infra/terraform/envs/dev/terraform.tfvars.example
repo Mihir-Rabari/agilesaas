@@ -16,3 +16,6 @@ admin_ip_allowlist = []
 admin_require_mfa  = true
 
 alarm_email = ""
+
+# Send traces to X-Ray through an ADOT collector sidecar in each task.
+enable_tracing = true

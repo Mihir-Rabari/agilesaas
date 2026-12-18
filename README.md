@@ -103,7 +103,7 @@ This clones `apps/web` into `apps/my-product`, picks a free port and writes `pro
 
 ## Deploy to AWS
 
-Terraform builds a VPC, ECS Fargate services behind an ALB, RDS Postgres, Redis, Secrets Manager, WAF, CloudWatch alarms and a dashboard, with an optional CloudFront distribution. GitHub Actions deploys through OIDC with no stored AWS keys. The step-by-step guide is in the [terraform-deploy skill](.agents/skills/terraform-deploy/SKILL.md) and [docs/architecture.md](docs/architecture.md).
+Terraform builds a VPC, ECS Fargate services behind an ALB, RDS Postgres, Redis, Secrets Manager, WAF, CloudWatch alarms and dashboards, X-Ray tracing through an ADOT sidecar, a one-off migration task, with an optional CloudFront distribution. GitHub Actions deploys through OIDC with no stored AWS keys. The step-by-step guide is in the [terraform-deploy skill](.agents/skills/terraform-deploy/SKILL.md) and [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 

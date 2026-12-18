@@ -1,4 +1,5 @@
 import pino, { type Logger, type LoggerOptions } from "pino";
+import { getTraceContext } from "./trace-context";
 
 export type { Logger };
 
@@ -25,6 +26,10 @@ export function createLogger(
     level: config.level ?? process.env.LOG_LEVEL ?? "info",
     base: { service: config.service ?? process.env.SERVICE_NAME ?? "agilesaas" },
     redact: { paths: REDACT_PATHS, censor: "[REDACTED]" },
+    // Emit the level name so CloudWatch metric filters can match { $.level = "error" }.
+    formatters: { level: (label) => ({ level: label }) },
+    // Adds trace_id and span_id when a span is active, so a log line links to its X-Ray trace.
+    mixin: () => ({ ...getTraceContext() }),
     timestamp: pino.stdTimeFunctions.isoTime,
   };
   return destination ? pino(options, destination) : pino(options);

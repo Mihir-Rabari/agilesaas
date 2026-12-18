@@ -121,6 +121,18 @@ variable "use_fargate_spot" {
   default     = false
 }
 
+variable "enable_adot" {
+  description = "Run the AWS Distro for OpenTelemetry collector as a sidecar. The app sends OTLP to http://localhost:4318 and the collector forwards traces to X-Ray."
+  type        = bool
+  default     = false
+}
+
+variable "adot_image" {
+  description = "ADOT collector image. Pin a tag you have tested, and mirror it into ECR if you do not want a runtime dependency on public.ecr.aws."
+  type        = string
+  default     = "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0"
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

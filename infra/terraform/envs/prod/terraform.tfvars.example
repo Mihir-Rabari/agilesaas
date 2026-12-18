@@ -25,3 +25,6 @@ enable_cloudfront          = false
 cloudfront_certificate_arn = ""
 
 alarm_email = "oncall@example.com"
+
+# Send traces to X-Ray through an ADOT collector sidecar in each task.
+enable_tracing = true

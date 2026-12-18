@@ -13,6 +13,7 @@
     "@agilesaas/auth": "workspace:*",
     "@agilesaas/config": "workspace:*",
     "@agilesaas/db": "workspace:*",
+    "@agilesaas/observability": "workspace:*",
     "@agilesaas/security": "workspace:*",
     "@agilesaas/ui": "workspace:*",
     "better-auth": "~1.7.30",

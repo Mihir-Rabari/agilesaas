@@ -80,9 +80,10 @@ module "network" {
   single_nat_gateway = var.single_nat_gateway
 }
 
+# One repository per app plus "migrate", the image of the one-off migration task.
 module "ecr" {
   source   = "../../modules/ecr"
-  for_each = local.apps
+  for_each = toset(concat(keys(local.apps), ["migrate"]))
   name     = "${var.project}/${each.key}"
 }
 
@@ -123,7 +124,7 @@ module "database" {
   name                       = local.name
   vpc_id                     = module.network.vpc_id
   db_subnet_group_name       = module.network.database_subnet_group_name
-  allowed_security_group_ids = [module.svc_web.security_group_id, module.svc_admin.security_group_id, module.svc_mcp.security_group_id]
+  allowed_security_group_ids = [module.svc_web.security_group_id, module.svc_admin.security_group_id, module.svc_mcp.security_group_id, module.migrate.security_group_id]
   instance_class             = var.db_instance_class
   multi_az                   = var.db_multi_az
   deletion_protection        = var.db_deletion_protection
@@ -165,6 +166,7 @@ module "svc_web" {
   max_capacity           = var.service_max_count
   desired_count          = var.service_min_count
   log_retention_days     = var.log_retention_days
+  enable_adot            = var.enable_tracing
   extra_task_policy_json = local.bedrock_policy
   environment = merge(local.common_env, {
     APP_URL              = "${local.scheme}://${local.apps.web.host}"
@@ -201,6 +203,7 @@ module "svc_admin" {
   max_capacity           = 2
   desired_count          = 1
   log_retention_days     = var.log_retention_days
+  enable_adot            = var.enable_tracing
   environment = merge(local.common_env, {
     ADMIN_URL          = "${local.scheme}://${local.apps.admin.host}"
     ADMIN_EMAILS       = join(",", var.admin_emails)
@@ -236,6 +239,7 @@ module "svc_mcp" {
   max_capacity           = var.service_max_count
   desired_count          = var.service_min_count
   log_retention_days     = var.log_retention_days
+  enable_adot            = var.enable_tracing
   extra_task_policy_json = local.bedrock_policy
   environment = merge(local.common_env, {
     MCP_PORT           = tostring(local.apps.mcp.port)
@@ -250,6 +254,24 @@ module "svc_mcp" {
   }
 }
 
+# One-off migration task. The deploy workflow runs it before it rolls any service. See docs/monitoring.md
+# and .github/workflows/deploy.yml.
+module "migrate" {
+  source             = "../../modules/migration-task"
+  name               = "${var.environment}-migrate"
+  vpc_id             = module.network.vpc_id
+  image              = "${module.ecr["migrate"].repository_url}:${var.image_tag}"
+  log_retention_days = var.log_retention_days
+  environment = {
+    NODE_ENV    = "production"
+    APP_DB_ROLE = module.database.app_username
+  }
+  secret_arns = {
+    MIGRATION_DATABASE_URL = module.secrets.arns["MIGRATION_DATABASE_URL"]
+    APP_DB_PASSWORD        = module.secrets.arns["APP_DB_PASSWORD"]
+  }
+}
+
 module "monitoring" {
   source                 = "../../modules/monitoring"
   name                   = local.name
@@ -257,18 +279,23 @@ module "monitoring" {
   cluster_name           = module.cluster.cluster_name
   alb_arn_suffix         = module.alb.arn_suffix
   db_instance_identifier = module.database.identifier
+  redis_node_ids         = module.redis.node_ids
+  waf_web_acl_name       = module.waf.web_acl_name
   services = {
     web = {
       service_name            = module.svc_web.service_name
       target_group_arn_suffix = module.svc_web.target_group_arn_suffix
+      log_group_name          = module.svc_web.log_group_name
     }
     admin = {
       service_name            = module.svc_admin.service_name
       target_group_arn_suffix = module.svc_admin.target_group_arn_suffix
+      log_group_name          = module.svc_admin.log_group_name
     }
     mcp = {
       service_name            = module.svc_mcp.service_name
       target_group_arn_suffix = module.svc_mcp.target_group_arn_suffix
+      log_group_name          = module.svc_mcp.log_group_name
     }
   }
 }

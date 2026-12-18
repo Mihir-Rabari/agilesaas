@@ -50,7 +50,7 @@ Make the edits the scaffolder printed:
 2. Add a `<name>_domain` variable and set it in `terraform.tfvars`.
 3. Copy the `svc_web` module block to `svc_acme_crm` and change the name, image, port and host.
 4. Add the new service's security group to the allowed lists of the `database` and `redis` modules, and to the `monitoring` services map.
-5. Add `{ name: acme-crm, dockerfile: apps/acme-crm/Dockerfile }` to the matrix in `.github/workflows/deploy.yml`.
+5. Add `{ name: acme-crm, dockerfile: apps/acme-crm/Dockerfile }` to the `build` matrix and its name to the `roll` matrix in `.github/workflows/deploy.yml`.
 6. Run `scripts/tf-validate.sh`, then `terraform plan` and `apply` in the environment.
 7. Create DNS records pointing the new domain at the ALB (`alb_dns_name` output).
 
