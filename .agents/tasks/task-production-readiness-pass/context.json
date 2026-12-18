@@ -1,0 +1,30 @@
+{
+  "project_type": "pnpm + Turborepo TypeScript monorepo (Next.js web/admin, MCP server, Terraform AWS)",
+  "language": "TypeScript",
+  "build_system": "pnpm 12, turbo; drizzle migrations generated with pnpm db:generate only",
+  "test_framework": "vitest 5 (testTimeout 30s, hookTimeout 60s), PGlite for DB tests, packages/db/smoke for real Postgres",
+  "build_command": "env -u LOG_LEVEL pnpm build",
+  "test_command": "env -u LOG_LEVEL pnpm test",
+  "verification_instructions": "env -u LOG_LEVEL pnpm lint && env -u LOG_LEVEL pnpm typecheck && env -u LOG_LEVEL pnpm test && env -u LOG_LEVEL pnpm build && pnpm exec prettier --check . && pnpm audit:policy; scripts/tf-validate.sh (terraform at /projects/sandbox/.tfbin/terraform)",
+  "snapshot_or_generated_files": "packages/db/drizzle/* via pnpm db:generate (custom SQL via drizzle-kit generate --custom); .claude/skills and .kiro/steering via scripts/sync-skills.sh; pnpm-lock.yaml",
+  "setup_instructions": "pnpm install",
+  "environment_constraints": "Sandbox shell sets LOG_LEVEL=INFO which fails env validation, use env -u LOG_LEVEL. No AWS credentials, no Postgres, Docker daemon likely absent. npm registry reachable (check whether playwright browsers install). Do not push. Commit on feat/initial-framework. .agents/ is globally gitignored: git add -f. Never dump env in CI.",
+  "contribution_requirements": "AGENTS.md: config via @agilesaas/config only, update .env.example, no em dashes, docs/status.md accurate (no unrun claims), conventional commits, admin never imports web, edge-safe middleware imports",
+  "key_patterns": "See AGENTS.md, .agents/skills/*, docs/status.md",
+  "relevant_files": [
+    "AGENTS.md",
+    "docs/status.md",
+    "docs/monitoring.md",
+    "apps/web/src/lib/*",
+    "apps/admin/src",
+    "packages/db/src",
+    "packages/db/smoke",
+    "packages/erp",
+    "packages/crm",
+    "packages/observability",
+    "infra/terraform/modules/monitoring",
+    "infra/terraform/envs/*",
+    ".github/workflows/*"
+  ],
+  "directory_structure": "apps/{web,admin,mcp-server}, packages/*, infra/terraform/{bootstrap,envs,modules}, docs, scripts, tools"
+}

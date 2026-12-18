@@ -1,8 +1,9 @@
 import { featureFlags, getEnv } from "@agilesaas/config";
-import { ensurePersonalOrg, recordOrder } from "@agilesaas/db";
+import { recordOrder } from "@agilesaas/db";
 import { z } from "zod";
 import { plans } from "@/lib/marketing";
-import { getAudit, getDb, getPayments, getSession, clientIp } from "@/lib/server";
+import { hasRole, resolveOrg, WRITE_ROLES } from "@/lib/org-auth";
+import { getAudit, getDb, getPayments, clientIp } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +14,12 @@ export async function POST(req: Request): Promise<Response> {
   const payments = featureFlags(env).payments ? getPayments() : undefined;
   if (!payments) return Response.json({ error: "Payments are not enabled" }, { status: 503 });
 
-  const session = await getSession(req.headers);
-  if (!session) return Response.json({ error: "unauthorized" }, { status: 401 });
+  // The plan is bought for the dashboard's active organization, so capture activates that one.
+  const ctx = await resolveOrg(req.headers);
+  if (!ctx) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (ctx === "forbidden" || !hasRole(ctx.role, WRITE_ROLES)) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
+  }
 
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "invalid body" }, { status: 400 });
@@ -23,24 +28,22 @@ export async function POST(req: Request): Promise<Response> {
   const plan = plans.find((p) => p.id === parsed.data.planId);
   if (!plan) return Response.json({ error: "unknown plan" }, { status: 400 });
 
-  // Users created before personal orgs existed may have none. Capture needs one to activate.
-  await ensurePersonalOrg(getDb().db, session.user);
-
   const order = await payments.createOrder({
     amountMinor: plan.amountMinor,
     currency: plan.currency,
     receipt: `${plan.id}-${Date.now()}`,
-    notes: { userId: session.user.id, planId: plan.id },
+    notes: { userId: ctx.userId, organizationId: ctx.orgId, planId: plan.id },
   });
   await recordOrder(getDb().db, {
     orderId: order.id,
-    userId: session.user.id,
+    userId: ctx.userId,
+    organizationId: ctx.orgId,
     planId: plan.id,
     amountMinor: order.amountMinor,
     currency: order.currency,
   });
   await getAudit().log({
-    actorId: session.user.id,
+    actorId: ctx.userId,
     action: "payment.order_created",
     resource: "order",
     resourceId: order.id,

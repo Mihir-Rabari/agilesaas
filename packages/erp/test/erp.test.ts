@@ -13,7 +13,7 @@ import {
 let t: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => {
   t = await createTestDb();
-}, 30_000);
+}, 60_000);
 afterAll(() => t.close());
 
 describe("invoices", () => {
@@ -71,6 +71,76 @@ describe("invoice numbering", () => {
     await svc.create(org, body);
     await t.db.delete(schema.erpInvoices).where(eq(schema.erpInvoices.id, first.id));
     expect((await svc.create(org, body)).number).toBe("INV-00003");
+  });
+
+  describe("retry on a number conflict", () => {
+    // A trigger raises the same error Postgres raises for a lost numbering race (SQLSTATE 23505 on
+    // the number index), a set number of times. The failed attempt's transaction rolls back, so
+    // the retry runs the whole create again.
+    // A sequence counts the attempts because its increments survive the rollback, unlike a table.
+    const setConflicts = async (n: number) => {
+      await t.client.exec(`
+        drop sequence if exists conflict_attempts;
+        create sequence conflict_attempts;
+        create or replace function raise_number_conflict() returns trigger as $$
+        begin
+          if nextval('conflict_attempts') <= ${n} then
+            raise exception 'duplicate invoice number' using errcode = '23505',
+              constraint = 'erp_invoices_org_number_idx';
+          end if;
+          return new;
+        end $$ language plpgsql;
+        drop trigger if exists force_conflict on erp_invoices;
+        create trigger force_conflict before insert on erp_invoices
+          for each row execute function raise_number_conflict();
+      `);
+    };
+    const attempts = async () =>
+      (await t.client.query<{ n: number }>(`select last_value as n from conflict_attempts`)).rows[0]
+        ?.n;
+    const clear = () => t.client.exec(`drop trigger if exists force_conflict on erp_invoices`);
+
+    it("retries after a conflict and ends with one invoice and one ledger entry", async () => {
+      const org = crypto.randomUUID();
+      await t.db.insert(schema.organization).values({ id: org, name: "Retry", slug: org });
+      await setConflicts(2);
+      try {
+        const inv = await new InvoiceService(t.db).create(org, body);
+        expect(inv.number).toBe("INV-00001");
+        expect(await attempts()).toBe(3);
+        const rows = await t.db
+          .select()
+          .from(schema.erpInvoices)
+          .where(eq(schema.erpInvoices.organizationId, org));
+        expect(rows).toHaveLength(1);
+        const entries = await t.db
+          .select()
+          .from(schema.ledgerEntries)
+          .where(eq(schema.ledgerEntries.organizationId, org));
+        expect(entries).toHaveLength(1);
+      } finally {
+        await clear();
+      }
+    });
+
+    it("gives up after five attempts and surfaces the conflict", async () => {
+      const org = crypto.randomUUID();
+      await t.db.insert(schema.organization).values({ id: org, name: "Giveup", slug: org });
+      await setConflicts(99);
+      try {
+        const err = await new InvoiceService(t.db).create(org, body).catch((e: unknown) => e);
+        expect(isInvoiceNumberConflict(err)).toBe(true);
+        expect(await attempts()).toBe(5);
+        expect(
+          await t.db
+            .select()
+            .from(schema.erpInvoices)
+            .where(eq(schema.erpInvoices.organizationId, org)),
+        ).toHaveLength(0);
+      } finally {
+        await clear();
+      }
+    });
   });
 
   it("recognizes a unique violation on the number index, also when wrapped", () => {

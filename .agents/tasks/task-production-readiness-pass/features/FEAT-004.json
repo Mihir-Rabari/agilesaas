@@ -1,0 +1,25 @@
+{
+  "id": "FEAT-004",
+  "type": "chore",
+  "description": "Browser tests (Playwright), CI workflows, Docker build job, launch checklist and status docs",
+  "status": "pending",
+  "steps": [
+    "Check if Playwright browsers install in sandbox (npx playwright install chromium); pin @playwright/test and browser version",
+    "Add e2e package/tests: admin MFA enroll with QR/TOTP, TOTP sign-in, backup-code sign-in; web sign-up, email verification (capture console mail), sign-in; OAuth consent page; CRM and ERP dashboard pages",
+    "Build admin backup-code sign-in screen (better-auth twoFactor verifyBackupCode) in apps/admin, with unit tests",
+    "Add .github/workflows/e2e.yml: Postgres service container, migrate, build and start apps in non-production mode with console/capture mail, run Playwright, upload report; pin actions; never dump env",
+    "Add CI job building all three Docker images without pushing (docker/build-push-action push false)",
+    "Write docs/launch-checklist.md with exact steps for credentialed items (terraform plan/apply, Bedrock, Razorpay, Composio, SES/SMTP, Redis, ECR/Docker, first admin, migrations, alarms subscription)",
+    "Update docs/status.md precisely: what ran, what is unrun; update README/AGENTS if commands change; sync skills if edited; run full verification and prettier"
+  ],
+  "acceptance_criteria": [
+    "Tests run locally if browsers install, otherwise stated unrun",
+    "Workflows parse as YAML",
+    "Full verification chain passes"
+  ],
+  "verification": [
+    "Run the verification chain from context.json for touched areas; commit with a conventional message"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

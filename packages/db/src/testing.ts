@@ -19,6 +19,25 @@ export async function createTestDb() {
   }
   const db = drizzle(client, { schema });
   const orgId = crypto.randomUUID();
-  await db.insert(schema.organization).values({ id: orgId, name: "Test Org", slug: orgId });
-  return { db, client, orgId, close: () => client.close() };
+  const seed = () =>
+    db.insert(schema.organization).values({ id: orgId, name: "Test Org", slug: orgId });
+  await seed();
+  return {
+    db,
+    client,
+    orgId,
+    /**
+     * Empties every table and re-creates the seed organization with the same id. Lets a test file
+     * boot one PGlite instance in beforeAll and reset between tests instead of booting one per test.
+     */
+    reset: async () => {
+      const tables = await client.query<{ tablename: string }>(
+        `select tablename from pg_tables where schemaname = 'public'`,
+      );
+      const list = tables.rows.map((r) => `"${r.tablename}"`).join(", ");
+      if (list) await client.exec(`truncate ${list} restart identity cascade`);
+      await seed();
+    },
+    close: () => client.close(),
+  };
 }

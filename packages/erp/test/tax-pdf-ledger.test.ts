@@ -60,7 +60,7 @@ describe("ledger", () => {
     await ledger.createAccount(t.orgId, "1000", "Cash", "asset");
     await ledger.createAccount(t.orgId, "4000", "Sales", "revenue");
     await ledger.createAccount(t.orgId, "2100", "Tax payable", "liability");
-  }, 30_000);
+  }, 60_000);
   afterAll(() => t.close());
 
   it("rejects unbalanced or malformed entries", () => {

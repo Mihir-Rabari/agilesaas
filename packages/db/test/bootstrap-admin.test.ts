@@ -1,15 +1,19 @@
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bootstrapAdmin } from "../src/bootstrap-admin";
 import { auditLog, user } from "../src/schema";
 import { createTestDb } from "../src/testing";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
-beforeEach(async () => {
+beforeAll(async () => {
   t = await createTestDb();
+}, 60_000);
+afterAll(() => t.close());
+
+beforeEach(async () => {
+  await t.reset();
   await t.db.insert(user).values({ id: "u1", name: "Ada", email: "Ada@Example.com" });
 });
-afterEach(() => t.close());
 
 describe("bootstrapAdmin", () => {
   it("verifies the email case-insensitively and audits", async () => {
@@ -58,10 +62,17 @@ describe("bootstrapAdmin", () => {
     await t.client.exec(
       "alter table audit_log add constraint no_boot check (action <> 'admin.bootstrap')",
     );
-    await expect(bootstrapAdmin(t.db, "ada@example.com", [], { operator: "o" })).rejects.toThrow();
-    const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
-    expect(u?.emailVerified).toBe(false);
-    expect(u?.role).toBe("user");
+    try {
+      await expect(
+        bootstrapAdmin(t.db, "ada@example.com", [], { operator: "o" }),
+      ).rejects.toThrow();
+      const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
+      expect(u?.emailVerified).toBe(false);
+      expect(u?.role).toBe("user");
+    } finally {
+      // The instance is shared across tests in this file.
+      await t.client.exec("alter table audit_log drop constraint no_boot");
+    }
   });
 
   it("is idempotent and reports a missing allowlist entry", async () => {

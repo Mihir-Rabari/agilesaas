@@ -1,7 +1,7 @@
 import { signRazorpayWebhookForTest } from "./helpers";
 import { createTestDb } from "@agilesaas/db/testing";
 import { member, payments, subscriptions, user } from "@agilesaas/db";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SECRET = "whsec_test";
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -29,14 +29,18 @@ vi.mock("@/lib/server", async () => {
   };
 });
 
+beforeAll(async () => {
+  t = await createTestDb();
+}, 60_000);
+afterAll(() => t.close());
+
 beforeEach(async () => {
   rateCalls = 0;
   rateCap = undefined;
-  t = await createTestDb();
+  await t.reset();
   await t.db.insert(user).values({ id: "u1", name: "U", email: "u@example.com" });
   await t.db.insert(member).values({ id: "m1", organizationId: t.orgId, userId: "u1" });
 });
-afterEach(() => t.close());
 
 const body = JSON.stringify({
   event: "payment.captured",

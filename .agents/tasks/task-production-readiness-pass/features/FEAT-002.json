@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Org-scoped invoice status, inventory writes, deal stage routes and UI; admin guard enforcement test; refresh-token reuse and DPoP tests; CSP nonce evaluation",
+  "status": "pending",
+  "steps": [
+    "Invoice status transitions (draft/sent/paid/void) in packages/erp, void reverses the ledger entry via LedgerService.reverse; route under apps/web/src/app/api/erp with WRITE_ROLES, rate limit, audit; UI buttons on /dashboard/invoices",
+    "Inventory create/update/adjust routes and UI under apps/web (org-scoped, WRITE_ROLES, audit)",
+    "Deal stage move route in apps/web/src/app/api/crm and UI on /dashboard/crm",
+    "Tests for 401/403/cross-org/plain-member for each new route, transition validity, void reversal",
+    "apps/admin test that scans every page.tsx/route.ts and asserts requireAdmin is called (allowlist for login/public pages)",
+    "Tests for refresh token reuse revocation and DPoP in apps/mcp-server oauth e2e if better-auth allows locally; otherwise document why",
+    "Evaluate nonce-based CSP for apps/web; implement only if static rendering is not broken, otherwise document in docs/security.md"
+  ],
+  "acceptance_criteria": [
+    "New routes reject non-members and plain members on writes",
+    "Void creates reversing ledger entry (tested)",
+    "Admin guard scan test fails if a page omits requireAdmin",
+    "pnpm test passes"
+  ],
+  "verification": [
+    "Run the verification chain from context.json for touched areas; commit with a conventional message"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

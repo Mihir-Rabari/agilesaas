@@ -49,6 +49,8 @@ export async function recordOrder(
   input: {
     orderId: string;
     userId: string;
+    /** Organization the plan is bought for. Falls back to the user's oldest organization. */
+    organizationId?: string;
     planId: string;
     amountMinor: number;
     currency: string;
@@ -60,7 +62,7 @@ export async function recordOrder(
       provider: PROVIDER,
       providerOrderId: input.orderId,
       userId: input.userId,
-      organizationId: await orgForUser(db, input.userId),
+      organizationId: input.organizationId ?? (await orgForUser(db, input.userId)),
       planId: input.planId,
       amountMinor: input.amountMinor,
       currency: input.currency,
@@ -145,7 +147,7 @@ async function applyPayment(db: AnyDatabase, event: BillingEvent): Promise<void>
         .where(eq(payments.id, existing.id));
     }
   } else if (event.amountMinor !== undefined) {
-    orgId = await orgForUser(db, userId);
+    orgId = event.notes?.organizationId ?? (await orgForUser(db, userId));
     await db
       .insert(payments)
       .values({

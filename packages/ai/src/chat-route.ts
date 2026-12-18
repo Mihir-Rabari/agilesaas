@@ -30,12 +30,55 @@ export interface ChatRouteOptions {
   authorize: (req: Request) => Promise<ToolContext | null> | ToolContext | null;
 }
 
+export interface ChatRequestHooks {
+  /**
+   * Called at most once when the response stream fails after it started: the model or a tool
+   * raised an error (sent to the client as an error chunk), the stream threw, or the client went
+   * away before any text arrived. Not called when the client stops after receiving text.
+   */
+  onStreamFailure?: () => void | Promise<void>;
+}
+
+/**
+ * Passes chunks through and reports a failure once. The AI SDK sends model errors as an error
+ * chunk inside a 200 response, so the HTTP status alone cannot tell a failed answer from a good one.
+ */
+function watchStream<T>(source: ReadableStream<T>, onFailure: () => void | Promise<void>) {
+  const reader = source.getReader();
+  let failed = false;
+  let sawText = false;
+  const fail = async () => {
+    if (failed) return;
+    failed = true;
+    await Promise.resolve(onFailure()).catch(() => {});
+  };
+  return new ReadableStream<T>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) return controller.close();
+        const type = (value as { type?: string } | undefined)?.type;
+        if (type === "error") await fail();
+        else if (type === "text-delta") sawText = true;
+        controller.enqueue(value);
+      } catch (err) {
+        await fail();
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      if (!sawText) await fail();
+      await reader.cancel(reason);
+    },
+  });
+}
+
 /**
  * Streaming chat handler usable as a Next.js route: `export const POST = chatRoute({...})`.
  * Speaks the AI SDK UI message stream protocol, so `useChat` works out of the box.
  */
 export function chatRoute({ agent, authorize }: ChatRouteOptions) {
-  return async function POST(req: Request): Promise<Response> {
+  return async function POST(req: Request, hooks: ChatRequestHooks = {}): Promise<Response> {
     const ctx = await authorize(req);
     if (!ctx) return Response.json({ error: "unauthorized" }, { status: 401 });
 
@@ -51,6 +94,9 @@ export function chatRoute({ agent, authorize }: ChatRouteOptions) {
     }
     const messages = await convertToModelMessages(parsed.data.messages);
     const result = agent.stream(messages, ctx);
-    return createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream }) });
+    const stream = toUIMessageStream({ stream: result.stream });
+    return createUIMessageStreamResponse({
+      stream: hooks.onStreamFailure ? watchStream(stream, hooks.onStreamFailure) : stream,
+    });
   };
 }

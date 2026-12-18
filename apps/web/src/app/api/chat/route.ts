@@ -12,7 +12,7 @@ import { getDb, getSession, rateLimit } from "@/lib/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-let handler: ((req: Request) => Promise<Response>) | undefined;
+let handler: ReturnType<typeof chatRoute> | undefined;
 
 function build() {
   const env = getEnv();
@@ -51,11 +51,17 @@ export async function POST(req: Request): Promise<Response> {
       { status: 429 },
     );
   }
-  // A request that fails (bad body, provider error) does not use up a message.
-  const refund = () => refundChatQuota(getDb().db, session.user.id).catch(() => {});
+  // A request that fails (bad body, provider error, stream error) does not use up a message.
+  // The refund goes to the day the message was counted on, which can differ after UTC midnight.
+  let refunded = false;
+  const refund = async () => {
+    if (refunded) return;
+    refunded = true;
+    await refundChatQuota(getDb().db, session.user.id, quota.day).catch(() => {});
+  };
   try {
     handler ??= build();
-    const res = await handler(req);
+    const res = await handler(req, { onStreamFailure: refund });
     if (!res.ok) await refund();
     return res;
   } catch (err) {

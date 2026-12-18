@@ -185,6 +185,90 @@ describe("chatRoute streaming", () => {
   });
 });
 
+describe("chatRoute stream failure hook", () => {
+  const usage = {
+    inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: 1, text: 1, reasoning: undefined },
+  };
+  const modelWith = (chunks: unknown[]) =>
+    new MockLanguageModelV4({
+      doStream: async () => ({ stream: simulateReadableStream({ chunks: chunks as never[] }) }),
+    });
+  const ok = [
+    { type: "text-start", id: "t" },
+    { type: "text-delta", id: "t", delta: "hey" },
+    { type: "text-end", id: "t" },
+    { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage },
+  ];
+  const body = { messages: [{ role: "user", parts: [{ type: "text", text: "hi" }] }] };
+  const call = (model: MockLanguageModelV4, onStreamFailure: () => void) =>
+    chatRoute({
+      agent: createExampleAgent(model, new ToolRegistry()),
+      authorize: () => ({ userId: "u" }),
+    })(new Request("http://t/chat", { method: "POST", body: JSON.stringify(body) }), {
+      onStreamFailure,
+    });
+
+  it("does not fire for a good answer", async () => {
+    let n = 0;
+    const res = await call(modelWith(ok), () => void n++);
+    await res.text();
+    expect(n).toBe(0);
+  });
+
+  it("fires once when the model errors after the stream started", async () => {
+    let n = 0;
+    const res = await call(
+      modelWith([
+        { type: "text-start", id: "t" },
+        { type: "error", error: new Error("boom") },
+      ]),
+      () => void n++,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("error");
+    expect(n).toBe(1);
+  });
+
+  it("fires when the client aborts before any text and not after text", async () => {
+    let early = 0;
+    const slow = new MockLanguageModelV4({
+      doStream: async () => ({ stream: new ReadableStream({ start() {} }) }),
+    });
+    const res = await call(slow, () => void early++);
+    const reader = res.body!.getReader();
+    const pending = reader.read();
+    await reader.cancel();
+    await pending.catch(() => {});
+    expect(early).toBe(1);
+
+    let late = 0;
+    // Sends text, then stays open so the client can stop mid-answer.
+    const partial = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "text-start", id: "t" });
+            c.enqueue({ type: "text-delta", id: "t", delta: "hey" });
+          },
+        }),
+      }),
+    });
+    const res2 = await call(partial, () => void late++);
+    const r2 = res2.body!.getReader();
+    const dec = new TextDecoder();
+    let text = "";
+    while (!text.includes("hey")) {
+      const { done, value } = await r2.read();
+      if (done) break;
+      text += dec.decode(value);
+    }
+    expect(text).toContain("hey");
+    await r2.cancel();
+    expect(late).toBe(0);
+  });
+});
+
 describe("resolveModel", () => {
   it("resolves a registered provider", () => {
     const model = textModel("x");

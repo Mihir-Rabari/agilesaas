@@ -1,15 +1,20 @@
 import { createTestDb } from "@agilesaas/db/testing";
 import { user } from "@agilesaas/db";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadFreshAdminUser } from "@/lib/fresh-user";
 import { decideAccess } from "@/lib/guard";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
 const policy = { adminEmails: ["boss@example.com"], ipAllowlist: [], requireMfa: true };
 
-beforeEach(async () => {
+beforeAll(async () => {
   t = await createTestDb();
+}, 60_000);
+afterAll(() => t.close());
+
+beforeEach(async () => {
+  await t.reset();
   await t.db.insert(user).values({
     id: "u1",
     name: "Boss",
@@ -19,7 +24,6 @@ beforeEach(async () => {
     twoFactorEnabled: false,
   });
 });
-afterEach(() => t.close());
 
 describe("loadFreshAdminUser", () => {
   it("ignores what the session claims and reads MFA state from the database", async () => {
