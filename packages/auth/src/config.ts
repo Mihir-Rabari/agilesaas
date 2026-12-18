@@ -29,6 +29,12 @@ export interface AuthConfig {
         resource: string;
         /** Scopes clients may request. Defaults to `DEFAULT_MCP_SCOPES` (identity plus `tools:*`). */
         scopes?: string[];
+        /**
+         * Transport used to fetch client metadata documents. Leave unset in production: the
+         * default pins the resolved address and refuses private and loopback hosts. Tests
+         * inject a fake that serves documents from a local server.
+         */
+        fetchClientMetadataResource?: typeof import("@better-auth/cimd/node").fetchClientMetadataResource;
       };
 }
 

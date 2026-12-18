@@ -46,7 +46,11 @@ export function createAuth(config: AuthConfig, db: Database) {
         // Strict replay handling: a reused refresh token revokes the family.
         refreshTokenReuseInterval: 0,
       }),
-      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+      cimd({
+        fetchClientMetadataResource:
+          config.mcp.fetchClientMetadataResource ?? fetchClientMetadataResource,
+        metadataProfile: "mcp-2026-07-28",
+      }),
     );
   }
 
