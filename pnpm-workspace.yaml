@@ -36,3 +36,7 @@ audit:
     - GHSA-569q-mpph-wgww
     - GHSA-q84f-53jg-9ppm
     - GHSA-mrhx-c7xc-m3w5
+
+permissions:
+  posthog-js:
+    skills: false

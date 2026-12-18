@@ -18,9 +18,9 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "ioredis": "^5.11.1"
+    "ioredis": "^6.2.0"
   },
   "devDependencies": {
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

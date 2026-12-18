@@ -15,10 +15,10 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "posthog-node": "^4.3.0",
-    "posthog-js": "^1.200.0"
+    "posthog-node": "^6.10.1",
+    "posthog-js": "^1.465.1"
   },
   "devDependencies": {
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

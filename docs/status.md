@@ -77,6 +77,9 @@ Fixed:
 - `vitest` ^2.1.9 to ^4.1.12 (dev only). Clears the critical `vitest`, `tinypool` and `vite` advisories. All tests pass unchanged.
 - `@opentelemetry/sdk-node` ^0.57.0 to ^0.217.0 and `exporter-trace-otlp-http` to ^0.217.0 (mcp-server, observability). Clears the Prometheus exporter and propagator advisories.
 - `next-mdx-remote` ^5 to ^6 (web).
+- Tooling and runtime upgrade (2026-12-18): Node 24 LTS (`.nvmrc`, three Dockerfiles, `engines`, `@types/node` 24), pnpm 12.30.1, turbo 2.11.17, TypeScript 6.0.3, ESLint 10 with `@eslint/js` 10, vitest 5.1.2, tsup 9, pino 10, ioredis 6, posthog-node 6.10.1, posthog-js 1.465.1, OpenTelemetry SDK 0.303, pglite 0.6.3, `@radix-ui/react-dialog` 1.3.5, `@aws-sdk/client-sesv2` 3.1192.0, GitHub Actions to current majors, Terraform AWS provider `~> 6.75` and random `~> 3.9` (lock files regenerated, `aws_region.name` replaced by `.region`).
+- Not upgraded in that pass: TypeScript 7 (typescript-eslint supports `<6.1.0`), posthog-node 6.12 (inside the `minimumReleaseAge` window, so the policy is left unchanged), better-auth, zod, ai SDK, Next 16 and tailwind 4 (later features).
+- `posthog-js` `skills` permission is denied in `pnpm-workspace.yaml` (`permissions`).
 - `pnpm-workspace.yaml` overrides: `postcss >=8.5.18`, `jsondiffpatch >=0.7.6`, `@opentelemetry/propagator-jaeger >=2.12.1`, `protobufjs@^8 >=8.8.0`.
 
 Accepted and ignored by GHSA id in `pnpm-workspace.yaml` (`audit.ignore`). `pnpm audit:policy` fails CI if that list and the table below differ, or if the review date passes.

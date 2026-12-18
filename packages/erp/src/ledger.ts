@@ -139,7 +139,7 @@ export class LedgerService {
         );
       } catch (err) {
         if (JSON.stringify(err, Object.getOwnPropertyNames(err)).includes("reversal_of_idx")) {
-          throw new Error("Entry is already reversed");
+          throw new Error("Entry is already reversed", { cause: err });
         }
         throw err;
       }
