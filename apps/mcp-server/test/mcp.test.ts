@@ -22,8 +22,13 @@ beforeAll(async () => {
   server = createMcpHttpServer({
     registry,
     baseUrl: "http://localhost",
-    authenticate: async (req) =>
-      req.headers.get("authorization") === "Bearer good" ? { userId: "user-1" } : null,
+    authenticate: async (req) => {
+      const auth = req.headers.get("authorization");
+      if (auth === "Bearer good") return { userId: "user-1" };
+      if (auth === "Bearer scoped") return { userId: "user-2", extra: { scopes: ["tools:read"] } };
+      if (auth === "Bearer noscope") return { userId: "user-3", extra: { scopes: [] } };
+      return null;
+    },
     healthChecks: { ok: async () => true },
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -59,6 +64,34 @@ describe("mcp http server", () => {
 
     const who = await client.callTool({ name: "whoami", arguments: {} });
     expect(JSON.parse((who.content as { text: string }[])[0]!.text)).toEqual({ userId: "user-1" });
+    await client.close();
+  });
+});
+
+describe("mcp tool scopes", () => {
+  async function connect(token: string) {
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
+    return client;
+  }
+
+  it("rejects a tool call when the token lacks tools:read", async () => {
+    const client = await connect("noscope");
+    const res = await client.callTool({ name: "add_numbers", arguments: { a: 1, b: 2 } });
+    expect(res.isError).toBe(true);
+    expect((res.content as { text: string }[])[0]!.text).toContain("tools:read");
+    await client.close();
+  });
+
+  it("allows a tool call when the token carries tools:read", async () => {
+    const client = await connect("scoped");
+    const res = await client.callTool({ name: "add_numbers", arguments: { a: 1, b: 2 } });
+    expect(res.isError).toBeFalsy();
+    expect(JSON.parse((res.content as { text: string }[])[0]!.text)).toEqual({ sum: 3 });
     await client.close();
   });
 });

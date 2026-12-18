@@ -1,5 +1,8 @@
 import { tool, type Tool } from "ai";
 import { z } from "zod";
+import { TOOL_SCOPES } from "@agilesaas/config";
+
+export { TOOL_SCOPES, type ToolScope } from "@agilesaas/config";
 
 /** Context passed to every tool call. Extend per product via module augmentation or `extra`. */
 export interface ToolContext {
@@ -14,7 +17,7 @@ export interface ToolDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> {
   /** Zod schema of the input. Must be a z.object for MCP compatibility. */
   schema: S;
   /**
-   * OAuth scope a caller must hold. Checked in `ToolRegistry.execute` whenever the context
+   * OAuth scope a caller must hold, following `tools:<verb>` (see `TOOL_SCOPES`). Checked in `ToolRegistry.execute` whenever the context
    * carries `extra.scopes` (the MCP server always sets it). Contexts without `extra.scopes`
    * are in-process and trusted, so they skip the check.
    */
@@ -102,6 +105,7 @@ export function registerExampleTools(registry: ToolRegistry): ToolRegistry {
         name: "get_current_time",
         description: "Get the current date and time in ISO 8601 format (UTC).",
         schema: z.object({}),
+        requiredScope: TOOL_SCOPES.read,
         execute: () => ({ now: new Date().toISOString() }),
       }),
     )
@@ -110,6 +114,7 @@ export function registerExampleTools(registry: ToolRegistry): ToolRegistry {
         name: "add_numbers",
         description: "Add two numbers and return the sum.",
         schema: z.object({ a: z.number(), b: z.number() }),
+        requiredScope: TOOL_SCOPES.read,
         execute: ({ a, b }) => ({ sum: a + b }),
       }),
     );

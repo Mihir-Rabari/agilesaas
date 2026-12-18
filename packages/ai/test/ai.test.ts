@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   ToolNotFoundError,
   ToolScopeError,
+  TOOL_SCOPES,
   ToolRegistry,
   chatRoute,
   createExampleAgent,
@@ -44,6 +45,22 @@ describe("ToolRegistry", () => {
     expect(await r.execute("write", {}, { extra: { scopes: ["tools:write"] } })).toBe("ok");
     // In-process callers without scopes are trusted.
     expect(await r.execute("write", {})).toBe("ok");
+  });
+
+  it("requires tools:read on the example tools", async () => {
+    const r = registerExampleTools(new ToolRegistry());
+    expect(r.get("add_numbers")!.requiredScope).toBe(TOOL_SCOPES.read);
+    expect(r.get("get_current_time")!.requiredScope).toBe("tools:read");
+    const args = { a: 1, b: 2 };
+    await expect(r.execute("add_numbers", args, { extra: { scopes: [] } })).rejects.toThrow(
+      ToolScopeError,
+    );
+    await expect(
+      r.execute("add_numbers", args, { extra: { scopes: ["tools:read"] } }),
+    ).resolves.toEqual({
+      sum: 3,
+    });
+    await expect(r.execute("add_numbers", args)).resolves.toEqual({ sum: 3 });
   });
 
   it("rejects duplicates and passes context", async () => {

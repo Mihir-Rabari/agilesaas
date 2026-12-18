@@ -15,7 +15,8 @@
     "test": "vitest run --passWithNoTests",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "bootstrap-admin": "tsx scripts/bootstrap-admin.ts"
+    "bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
+    "test:smoke": "vitest run smoke/postgres.smoke.test.ts"
   },
   "dependencies": {
     "@agilesaas/config": "workspace:*",

@@ -5,6 +5,7 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
+import { DEFAULT_MCP_SCOPES } from "@agilesaas/config";
 import { schema, type Database } from "@agilesaas/db";
 import type { AuthConfig } from "./config";
 
@@ -41,10 +42,15 @@ export function createAuth(config: AuthConfig, db: Database) {
         loginPage: config.mcp.loginPage,
         consentPage: config.mcp.consentPage,
         resource: config.mcp.resource,
+        scopes: config.mcp.scopes ?? [...DEFAULT_MCP_SCOPES],
         // Strict replay handling: a reused refresh token revokes the family.
         refreshTokenReuseInterval: 0,
       }),
-      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+      cimd({
+        fetchClientMetadataResource:
+          config.mcp.fetchClientMetadataResource ?? fetchClientMetadataResource,
+        metadataProfile: "mcp-2026-07-28",
+      }),
     );
   }
 
