@@ -9,6 +9,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -33,6 +34,8 @@ export const user = pgTable("user", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   twoFactorEnabled: boolean("two_factor_enabled").default(false),
+  /** `user` or `admin`. Only an operator (bootstrap-admin) sets `admin`. */
+  role: text("role").notNull().default("user"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -315,6 +318,8 @@ export const subscriptions = pgTable(
     planId: text("plan_id").notNull(),
     status: text("status").notNull().default("created"),
     currentPeriodEnd: timestamp("current_period_end"),
+    /** Provider time of the newest webhook event applied. Older events are ignored. */
+    lastEventAt: timestamp("last_event_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -354,8 +359,23 @@ export const webhookEvents = pgTable("webhook_events", {
   id: text("id").primaryKey(),
   provider: text("provider").notNull(),
   type: text("type").notNull(),
+  /** Provider event time (payload `created_at`), when the payload carried one. */
+  eventAt: timestamp("event_at"),
   processedAt: timestamp("processed_at").notNull().defaultNow(),
 });
+
+/** AI chat messages per user per UTC day. Incremented atomically against the plan limit. */
+export const chatUsage = pgTable(
+  "chat_usage",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
 
 export const crmContacts = pgTable(
   "crm_contacts",
@@ -410,6 +430,9 @@ export const erpInvoices = pgTable(
     contactId: text("contact_id").references(() => crmContacts.id, { onDelete: "set null" }),
     status: text("status").notNull().default("draft"),
     currency: text("currency").notNull().default("INR"),
+    /** Net amount before tax. `total` is subtotal plus tax. */
+    subtotal: numeric("subtotal", { precision: 14, scale: 2 }).notNull().default("0"),
+    taxTotal: numeric("tax_total", { precision: 14, scale: 2 }).notNull().default("0"),
     total: numeric("total", { precision: 14, scale: 2 }).notNull().default("0"),
     lineItems: jsonb("line_items").notNull().default([]),
     issuedAt: timestamp("issued_at"),

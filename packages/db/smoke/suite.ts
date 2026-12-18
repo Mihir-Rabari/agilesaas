@@ -1,12 +1,35 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyBillingEvent } from "../src/billing";
+import { CHAT_DAILY_LIMITS, consumeChatQuota } from "../src/chat-quota";
 import type { AnyDatabase } from "../src/client";
 import { payments, webhookEvents } from "../src/schema";
 
 export interface SmokeTarget {
   db: AnyDatabase;
   close(): Promise<void>;
+}
+
+/** Runs a statement in a transaction that is always rolled back. Returns the error message, or null if it succeeded. */
+async function attempt(db: AnyDatabase, q: ReturnType<typeof sql>): Promise<string | null> {
+  const rollback = new Error("rollback");
+  let outcome: string | null = null;
+  try {
+    await db.transaction(async (tx) => {
+      try {
+        await tx.execute(q);
+      } catch (e) {
+        outcome =
+          e instanceof Error
+            ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}`
+            : String(e);
+      }
+      throw rollback;
+    });
+  } catch (e) {
+    if (e !== rollback) throw e;
+  }
+  return outcome;
 }
 
 const uid = () => crypto.randomUUID();
@@ -59,6 +82,8 @@ export function defineSmokeSuite(
   skip = false,
   /** Set false for single-connection drivers such as PGlite to skip the parallel tests. */
   concurrent = true,
+  /** True when the target connects as the non-owner app role (real Postgres in CI). */
+  appRole = false,
 ) {
   describe.skipIf(skip)(name, () => {
     let t: SmokeTarget;
@@ -98,6 +123,59 @@ export function defineSmokeSuite(
           t.db.execute(sql`delete from ledger_entries where id = ${entryId}`),
         ).rejects.toThrow();
         expect(await count(t.db, "ledger_lines", "entry_id", entryId)).toBe(2);
+      });
+    });
+
+    describe.skipIf(!appRole)("app role cannot weaken the database", () => {
+      const denied = /must be owner|permission denied/i;
+
+      it("connects as a role that owns nothing", async () => {
+        const r = await rows<{ me: string; owner: string }>(
+          t.db,
+          sql`select current_user::text as me, tableowner::text as owner from pg_tables where tablename = 'ledger_entries'`,
+        );
+        expect(r[0]!.me).not.toBe(r[0]!.owner);
+      });
+
+      it("cannot disable ledger triggers", async () => {
+        for (const stmt of [
+          sql`alter table ledger_lines disable trigger all`,
+          sql`alter table ledger_lines disable trigger ledger_lines_balanced`,
+          sql`alter table ledger_entries disable trigger user`,
+        ]) {
+          expect(await attempt(t.db, stmt)).toMatch(denied);
+        }
+      });
+
+      it("cannot drop or truncate ledger tables", async () => {
+        expect(await attempt(t.db, sql`drop table ledger_lines`)).toMatch(denied);
+        expect(await attempt(t.db, sql`drop table ledger_entries cascade`)).toMatch(denied);
+        expect(await attempt(t.db, sql`truncate ledger_entries cascade`)).toMatch(denied);
+      });
+
+      it("cannot drop the trigger function or bypass triggers by replica mode", async () => {
+        expect(await attempt(t.db, sql`drop function ledger_block_update() cascade`)).toMatch(
+          denied,
+        );
+        expect(await attempt(t.db, sql`set session_replication_role = replica`)).toMatch(denied);
+      });
+
+      it("cannot create objects in the public schema", async () => {
+        expect(await attempt(t.db, sql`create table smoke_rogue (id int)`)).toMatch(denied);
+      });
+
+      it("cannot update ledger rows, but plain CRUD works", async () => {
+        const s = await seedOrg(t.db);
+        const entryId = await postEntry(t.db, s);
+        expect(
+          await attempt(t.db, sql`update ledger_lines set debit = 1 where entry_id = ${entryId}`),
+        ).toMatch(denied);
+        await t.db.execute(sql`update organization set name = 'Renamed' where id = ${s.orgId}`);
+        const r = await rows<{ name: string }>(
+          t.db,
+          sql`select name from organization where id = ${s.orgId}`,
+        );
+        expect(r[0]!.name).toBe("Renamed");
       });
     });
 
@@ -142,6 +220,20 @@ export function defineSmokeSuite(
             .from(payments)
             .where(eq(payments.providerPaymentId, payload.paymentId)),
         ).toHaveLength(1);
+      });
+    });
+
+    describe("chat quota", () => {
+      it.skipIf(!concurrent)("never lets parallel requests pass the daily limit", async () => {
+        const userId = uid();
+        await t.db.execute(
+          sql`insert into "user" (id, name, email) values (${userId}, 'Q', ${userId + "@example.com"})`,
+        );
+        const limit = CHAT_DAILY_LIMITS.free!;
+        const results = await Promise.all(
+          Array.from({ length: limit + 5 }, () => consumeChatQuota(t.db, userId)),
+        );
+        expect(results.filter((r) => r.allowed)).toHaveLength(limit);
       });
     });
 

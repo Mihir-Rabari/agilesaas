@@ -64,6 +64,27 @@
       "when": 1797594804923,
       "tag": "0008_oauth_user_fk_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797604088535,
+      "tag": "0009_messy_bulldozer",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797604329362,
+      "tag": "0010_late_shotgun",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797604541534,
+      "tag": "0011_light_reaper",
+      "breakpoints": true
     }
   ]
 }

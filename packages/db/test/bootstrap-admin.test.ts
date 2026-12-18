@@ -16,13 +16,20 @@ describe("bootstrapAdmin", () => {
     const r = await bootstrapAdmin(t.db, " ada@example.com ", ["ADA@example.com"], {
       operator: "ops-1",
     });
-    expect(r).toMatchObject({ userId: "u1", alreadyVerified: false, allowlisted: true });
+    expect(r).toMatchObject({
+      userId: "u1",
+      alreadyVerified: false,
+      alreadyAdmin: false,
+      allowlisted: true,
+    });
     const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
     expect(u?.emailVerified).toBe(true);
+    expect(u?.role).toBe("admin");
     const logs = await t.db.select().from(auditLog);
     expect(logs.map((l) => l.action)).toEqual(["admin.bootstrap"]);
     expect(logs[0]?.actorId).toBe("operator:ops-1");
     expect(logs[0]?.resourceId).toBe("u1");
+    expect(logs[0]?.metadata).toMatchObject({ grantedRole: "admin", wasVerified: false });
   });
 
   it("changes nothing on a dry run and reports the account", async () => {
@@ -30,11 +37,21 @@ describe("bootstrapAdmin", () => {
     expect(r).toMatchObject({ userId: "u1", name: "Ada", dryRun: true });
     const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
     expect(u?.emailVerified).toBe(false);
+    expect(u?.role).toBe("user");
     expect(await t.db.select().from(auditLog)).toHaveLength(0);
   });
 
   it("refuses to write without an operator", async () => {
     await expect(bootstrapAdmin(t.db, "ada@example.com")).rejects.toThrow(/operator/);
+  });
+
+  it("promotes an already verified user and audits it", async () => {
+    await t.db.update(user).set({ emailVerified: true }).where(eq(user.id, "u1"));
+    const r = await bootstrapAdmin(t.db, "ada@example.com", [], { operator: "o" });
+    expect(r).toMatchObject({ alreadyVerified: true, alreadyAdmin: false });
+    const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
+    expect(u?.role).toBe("admin");
+    expect(await t.db.select().from(auditLog)).toHaveLength(1);
   });
 
   it("rolls back the verification if the audit insert fails", async () => {
@@ -44,6 +61,7 @@ describe("bootstrapAdmin", () => {
     await expect(bootstrapAdmin(t.db, "ada@example.com", [], { operator: "o" })).rejects.toThrow();
     const [u] = await t.db.select().from(user).where(eq(user.id, "u1"));
     expect(u?.emailVerified).toBe(false);
+    expect(u?.role).toBe("user");
   });
 
   it("is idempotent and reports a missing allowlist entry", async () => {
@@ -51,7 +69,7 @@ describe("bootstrapAdmin", () => {
     const r = await bootstrapAdmin(t.db, "ada@example.com", ["other@example.com"], {
       operator: "o",
     });
-    expect(r).toMatchObject({ alreadyVerified: true, allowlisted: false });
+    expect(r).toMatchObject({ alreadyVerified: true, alreadyAdmin: true, allowlisted: false });
     expect(await t.db.select().from(auditLog)).toHaveLength(1);
   });
 

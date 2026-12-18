@@ -5,12 +5,24 @@ export interface OAuthCredentials {
   clientSecret: string;
 }
 
+export interface VerificationEmail {
+  user: { id: string; email: string; name: string };
+  /** Link the user opens to verify. Treat as a secret: do not log it in production. */
+  url: string;
+  token: string;
+}
+
 export interface AuthConfig {
   appName: string;
   secret: string;
   baseURL: string;
   trustedOrigins: string[];
   emailPassword: { enabled: boolean; requireEmailVerification: boolean; disableSignUp?: boolean };
+  /**
+   * Sends the email verification link. When set, a link is sent on sign-up and on a sign-in
+   * attempt by an unverified user. Without it no verification email is sent.
+   */
+  sendVerificationEmail?: (data: VerificationEmail) => Promise<void>;
   socialProviders: { google?: OAuthCredentials; github?: OAuthCredentials };
   organizations: boolean;
   mfa: boolean;

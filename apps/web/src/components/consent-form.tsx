@@ -15,15 +15,18 @@ export function redirectTarget(uri: string): string {
 }
 
 /**
- * Consent screen for the OAuth provider. The client name and logo are chosen by whoever registered
- * the client, so only the client id and the redirect host are shown, as plain text.
+ * Consent screen for the OAuth provider. The page passes values read from the stored client
+ * record, not the query string. The name is chosen by whoever registered the client, so it is
+ * shown as plain text next to the client id and the redirect host.
  */
 export function ConsentForm({
   clientId,
+  clientName,
   scopes,
   redirectUri,
 }: {
   clientId: string;
+  clientName: string;
   scopes: string[];
   redirectUri: string;
 }) {
@@ -41,7 +44,8 @@ export function ConsentForm({
   return (
     <div className="space-y-4">
       <p className="text-sm">
-        Client <code className="break-all">{clientId}</code> will send you back to{" "}
+        <strong className="break-all">{clientName}</strong> (client{" "}
+        <code className="break-all">{clientId}</code>) will send you back to{" "}
         <code className="break-all">{redirectTarget(redirectUri)}</code>.
       </p>
       {scopes.length > 0 && (

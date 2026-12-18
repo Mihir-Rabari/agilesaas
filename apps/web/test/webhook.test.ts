@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SECRET = "whsec_test";
 let t: Awaited<ReturnType<typeof createTestDb>>;
+let rateCalls = 0;
+let rateCap: number | undefined;
 
 vi.mock("@/lib/server", async () => {
   const { createPaymentProvider } = await import("@agilesaas/payments");
@@ -18,10 +20,18 @@ vi.mock("@/lib/server", async () => {
     getDb: () => ({ db: t.db }),
     getAudit: () => ({ log: async () => {} }),
     clientIp: () => undefined,
+    rateLimit: async (_req: Request, _name: string, opts: { limit: number }) => {
+      rateCalls += 1;
+      return rateCalls > (rateCap ?? opts.limit)
+        ? Response.json({ error: "rate limited" }, { status: 429 })
+        : null;
+    },
   };
 });
 
 beforeEach(async () => {
+  rateCalls = 0;
+  rateCap = undefined;
   t = await createTestDb();
   await t.db.insert(user).values({ id: "u1", name: "U", email: "u@example.com" });
   await t.db.insert(member).values({ id: "m1", organizationId: t.orgId, userId: "u1" });
@@ -58,6 +68,14 @@ describe("POST /api/payments/webhook", () => {
   it("rejects a bad signature and changes nothing", async () => {
     const res = await post(body, "deadbeef");
     expect(res.status).toBe(400);
+    expect(await t.db.select().from(payments)).toHaveLength(0);
+  });
+
+  it("returns 429 over the limit before verifying the signature", async () => {
+    rateCap = 0;
+    // A bad signature would give 400, so 429 proves the limit runs first.
+    const res = await post(body, "deadbeef");
+    expect(res.status).toBe(429);
     expect(await t.db.select().from(payments)).toHaveLength(0);
   });
 

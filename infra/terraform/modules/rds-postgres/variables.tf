@@ -65,6 +65,12 @@ variable "username" {
   default = "agilesaas"
 }
 
+variable "app_username" {
+  description = "Non-owner role the applications connect as. Created by pnpm db:migrate."
+  type        = string
+  default     = "agilesaas_app"
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

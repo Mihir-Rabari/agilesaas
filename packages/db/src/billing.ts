@@ -14,6 +14,8 @@ export interface BillingEvent {
   currency?: string;
   notes?: Record<string, string>;
   currentPeriodEnd?: Date;
+  /** Provider time of the event. Used to ignore events older than the last one applied. */
+  occurredAt?: Date;
 }
 
 export interface ApplyResult {
@@ -99,7 +101,7 @@ export async function applyBillingEvent(
   return db.transaction(async (tx) => {
     const claimed = await tx
       .insert(webhookEvents)
-      .values({ id: eventId, provider: PROVIDER, type: event.rawType })
+      .values({ id: eventId, provider: PROVIDER, type: event.rawType, eventAt: event.occurredAt })
       .onConflictDoNothing()
       .returning({ id: webhookEvents.id });
     if (claimed.length === 0) return { duplicate: true };
@@ -208,9 +210,16 @@ async function applySubscription(db: AnyDatabase, event: BillingEvent): Promise<
   if (current) {
     // Cancelled is terminal, so a late or out-of-order event cannot reactivate it.
     if (current.status === "cancelled") return;
+    // An event older than the last applied one is stale. A new charge after a halt has a newer
+    // time, so it still reactivates. Events without a time are applied in arrival order.
+    if (event.occurredAt && current.lastEventAt && event.occurredAt < current.lastEventAt) return;
     await db
       .update(subscriptions)
-      .set({ status, currentPeriodEnd: event.currentPeriodEnd ?? current.currentPeriodEnd })
+      .set({
+        status,
+        currentPeriodEnd: event.currentPeriodEnd ?? current.currentPeriodEnd,
+        lastEventAt: event.occurredAt ?? current.lastEventAt,
+      })
       .where(eq(subscriptions.id, current.id));
     return;
   }
@@ -226,5 +235,6 @@ async function applySubscription(db: AnyDatabase, event: BillingEvent): Promise<
     planId,
     status,
     currentPeriodEnd: event.currentPeriodEnd,
+    lastEventAt: event.occurredAt,
   });
 }

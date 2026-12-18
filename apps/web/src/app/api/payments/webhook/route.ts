@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { applyBillingEvent } from "@agilesaas/db";
-import { clientIp, getAudit, getDb, getPayments } from "@/lib/server";
+import { clientIp, getAudit, getDb, getPayments, rateLimit } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
 /** Razorpay events are a few KB. The route skips the per-IP limit, so cap the body before the HMAC. */
 const MAX_BODY_BYTES = 256 * 1024;
+
+/** Generous per-IP cap so Razorpay retries pass. It stops floods before the HMAC is computed. */
+const WEBHOOK_LIMIT = { limit: 300, windowMs: 60_000 };
 
 /**
  * Razorpay webhook. Verifies the signature over the raw body, then applies the event to
@@ -15,6 +18,9 @@ const MAX_BODY_BYTES = 256 * 1024;
 export async function POST(req: Request): Promise<Response> {
   const payments = getPayments();
   if (!payments) return Response.json({ error: "Payments are not enabled" }, { status: 503 });
+
+  const limited = await rateLimit(req, "payments-webhook", WEBHOOK_LIMIT);
+  if (limited) return limited;
 
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) {

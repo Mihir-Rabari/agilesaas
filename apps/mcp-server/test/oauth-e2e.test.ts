@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { TOOL_SCOPES, ToolRegistry, defineTool, registerExampleTools } from "@agilesaas/ai";
 import { createAuth, defineAuthConfig } from "@agilesaas/auth";
+import { oauthClient } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
 import { toNodeHandler } from "better-auth/node";
 import { createHash, randomBytes } from "node:crypto";
@@ -23,6 +24,7 @@ let metadataServer: Server;
 let origin: string;
 let resource: string;
 let closeDb: () => Promise<void>;
+let readClients: () => Promise<{ clientId: string; name: string | null; redirectUris: string[] }[]>;
 let metadataFetches = 0;
 let cookie = "";
 
@@ -149,6 +151,15 @@ beforeAll(async () => {
   resource = `${origin}/mcp`;
 
   const t = await createTestDb();
+  // The web consent page reads this stored record (see apps/web/src/lib/consent.ts).
+  readClients = () =>
+    t.db
+      .select({
+        clientId: oauthClient.clientId,
+        name: oauthClient.name,
+        redirectUris: oauthClient.redirectUris,
+      })
+      .from(oauthClient);
   closeDb = async () => {
     await t.close();
   };
@@ -244,6 +255,10 @@ describe("oauth + mcp end to end", () => {
   it("completes CIMD fetch, authorize (PKCE), consent and token, then calls tools", async () => {
     const token = await issueToken("openid tools:read tools:write");
     expect(metadataFetches).toBeGreaterThan(0);
+    // The CIMD client is stored with the name and redirect URIs from its metadata document.
+    expect(await readClients()).toEqual([
+      { clientId: CLIENT_ID, name: "E2E Client", redirectUris: [REDIRECT_URI] },
+    ]);
     expect(token.token_type.toLowerCase()).toBe("bearer");
     // A JWT, not an opaque token: three dot separated segments.
     expect(token.access_token.split(".")).toHaveLength(3);

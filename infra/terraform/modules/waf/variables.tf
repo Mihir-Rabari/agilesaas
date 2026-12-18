@@ -25,6 +25,18 @@ variable "rate_limit_per_5min" {
   default     = 2000
 }
 
+variable "webhook_path" {
+  description = "Path prefix that gets its own, lower rate limit."
+  type        = string
+  default     = "/api/payments/webhook"
+}
+
+variable "webhook_rate_limit_per_5min" {
+  description = "Requests per 5 minutes per IP to webhook_path before blocking. Razorpay retries must fit."
+  type        = number
+  default     = 500
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

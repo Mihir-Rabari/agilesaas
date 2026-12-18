@@ -72,6 +72,12 @@ variable "admin_require_mfa" {
   default     = true
 }
 
+variable "waf_webhook_rate_limit_per_5min" {
+  description = "Requests per 5 minutes per IP to /api/payments/webhook before the WAF blocks."
+  type        = number
+  default     = 500
+}
+
 variable "db_instance_class" {
   type    = string
   default = "db.t4g.micro"

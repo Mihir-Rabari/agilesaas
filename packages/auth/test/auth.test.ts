@@ -1,6 +1,7 @@
 import { parseEnv } from "@agilesaas/config";
-import type { Database } from "@agilesaas/db";
+import { schema, type Database } from "@agilesaas/db";
 import { createTestDb } from "@agilesaas/db/testing";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { authConfigFromEnv, createAuth, defineAuthConfig, enabledPlugins } from "../src";
 
@@ -161,5 +162,134 @@ describe("createAuth", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("email verification and role", () => {
+  const sent: { email: string; url: string }[] = [];
+  let auth: Awaited<ReturnType<typeof build>>;
+  beforeAll(async () => {
+    auth = await build(
+      defineAuthConfig(
+        { secret: "x".repeat(32), baseURL: "http://localhost:3000" },
+        {
+          mfa: true,
+          emailPassword: { enabled: true, requireEmailVerification: true },
+          sendVerificationEmail: async ({ user, url }) => {
+            sent.push({ email: user.email, url });
+          },
+        },
+      ),
+    );
+  }, 60_000);
+
+  it("sends a verification link on sign-up and does not start a session", async () => {
+    const res = await auth.api.signUpEmail({
+      body: { name: "Ada", email: "ada@example.com", password: "correct horse battery" },
+    });
+    expect(res.token).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ email: "ada@example.com" });
+    expect(sent[0]?.url).toContain("/verify-email?token=");
+  });
+
+  it("refuses password sign-in until the email is verified", async () => {
+    await expect(
+      auth.api.signInEmail({
+        body: { email: "ada@example.com", password: "correct horse battery" },
+      }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+  });
+
+  it("does not let a caller choose the role at sign-up", async () => {
+    let created = true;
+    try {
+      await auth.api.signUpEmail({
+        body: {
+          name: "Eve",
+          email: "eve@example.com",
+          password: "correct horse battery",
+          role: "admin",
+        } as never,
+      });
+    } catch {
+      created = false;
+    }
+    if (created) {
+      const [row] = await t.db
+        .select()
+        .from(schema.user)
+        .where(eq(schema.user.email, "eve@example.com"));
+      expect(row?.role).toBe("user");
+    } else {
+      const rows = await t.db
+        .select()
+        .from(schema.user)
+        .where(eq(schema.user.email, "eve@example.com"));
+      expect(rows.every((r) => r.role === "user")).toBe(true);
+    }
+  });
+
+  it("does not let a signed-in user change the role with update-user", async () => {
+    await t.db
+      .update(schema.user)
+      .set({ emailVerified: true })
+      .where(eq(schema.user.email, "ada@example.com"));
+    const signIn = await auth.api.signInEmail({
+      body: { email: "ada@example.com", password: "correct horse battery" },
+      returnHeaders: true,
+    });
+    const cookie = signIn.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const headers = new Headers({ cookie });
+    await auth.api
+      .updateUser({ headers, body: { name: "Ada L", role: "admin" } as never })
+      .catch(() => undefined);
+    const [row] = await t.db
+      .select()
+      .from(schema.user)
+      .where(eq(schema.user.email, "ada@example.com"));
+    expect(row?.role).toBe("user");
+  });
+
+  it("refuses to enable two-factor for an unverified session", async () => {
+    // Verified at sign-in time, then flipped back to simulate a session that predates a change.
+    const signIn = await auth.api.signInEmail({
+      body: { email: "ada@example.com", password: "correct horse battery" },
+      returnHeaders: true,
+    });
+    const cookie = signIn.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    await t.db
+      .update(schema.user)
+      .set({ emailVerified: false })
+      .where(eq(schema.user.email, "ada@example.com"));
+    await expect(
+      auth.api.enableTwoFactor({
+        headers: new Headers({ cookie }),
+        body: { password: "correct horse battery" },
+      }),
+    ).rejects.toMatchObject({ status: "FORBIDDEN" });
+  });
+});
+
+describe("personal organization", () => {
+  it("creates an owned organization at sign-up", async () => {
+    const auth = await build(
+      defineAuthConfig({ secret: "x".repeat(32), baseURL: "http://localhost:3000" }),
+    );
+    const res = await auth.api.signUpEmail({
+      body: { name: "Org Owner", email: "owner@x.test", password: "correct horse battery" },
+    });
+    const rows = await t.db
+      .select()
+      .from(schema.member)
+      .where(eq(schema.member.userId, res.user.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "owner" });
   });
 });

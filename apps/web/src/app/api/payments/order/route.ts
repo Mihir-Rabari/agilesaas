@@ -1,5 +1,5 @@
 import { featureFlags, getEnv } from "@agilesaas/config";
-import { recordOrder } from "@agilesaas/db";
+import { ensurePersonalOrg, recordOrder } from "@agilesaas/db";
 import { z } from "zod";
 import { plans } from "@/lib/marketing";
 import { getAudit, getDb, getPayments, getSession, clientIp } from "@/lib/server";
@@ -22,6 +22,9 @@ export async function POST(req: Request): Promise<Response> {
   // The amount always comes from the server-side plan list, never from the client.
   const plan = plans.find((p) => p.id === parsed.data.planId);
   if (!plan) return Response.json({ error: "unknown plan" }, { status: 400 });
+
+  // Users created before personal orgs existed may have none. Capture needs one to activate.
+  await ensurePersonalOrg(getDb().db, session.user);
 
   const order = await payments.createOrder({
     amountMinor: plan.amountMinor,

@@ -2,6 +2,7 @@ import { authConfigFromEnv, createAuth, type Auth } from "@agilesaas/auth";
 import { getEnv } from "@agilesaas/config";
 import { createDb, DrizzleAuditSink, type DbHandle } from "@agilesaas/db";
 import { createIntegrationProvider } from "@agilesaas/integrations";
+import { emailAuthOptions } from "./auth-options";
 import { createPaymentProvider } from "@agilesaas/payments";
 import { AuditLogger } from "@agilesaas/security";
 import { createRateLimiter } from "@agilesaas/security/redis";
@@ -26,7 +27,10 @@ export function getDb(): DbHandle {
 }
 
 export function getAuth(): Auth {
-  authInstance ??= createAuth(authConfigFromEnv(getEnv()), getDb().db);
+  if (!authInstance) {
+    const env = getEnv();
+    authInstance = createAuth(authConfigFromEnv(env, emailAuthOptions(env)), getDb().db);
+  }
   return authInstance;
 }
 

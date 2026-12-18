@@ -80,9 +80,31 @@ export class LedgerService {
     return row!;
   }
 
+  /** Create the account when the organization does not have it yet. Safe under concurrency. */
+  async ensureAccount(
+    orgId: string,
+    code: string,
+    name: string,
+    type: AccountType,
+    db: AnyDatabase = this.db,
+  ) {
+    await db
+      .insert(ledgerAccounts)
+      .values({ organizationId: orgId, code, name, type })
+      .onConflictDoNothing();
+  }
+
   /** Post a balanced entry atomically. */
   async post(orgId: string, input: PostingInput) {
     return this.db.transaction((tx) => this.postIn(tx as unknown as AnyDatabase, orgId, input));
+  }
+
+  /**
+   * Post inside a caller-owned transaction, so the entry commits or rolls back together with
+   * the caller's other writes.
+   */
+  postWithin(tx: AnyDatabase, orgId: string, input: PostingInput) {
+    return this.postIn(tx, orgId, input);
   }
 
   private async postIn(tx: AnyDatabase, orgId: string, input: PostingInput, reversalOf?: string) {
