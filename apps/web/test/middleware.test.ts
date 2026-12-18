@@ -69,3 +69,12 @@ describe("web middleware rate limit without X-Forwarded-For", () => {
     expect(await call("203.0.113.10")).not.toBe(429);
   });
 });
+
+describe("web middleware webhook path", () => {
+  it("keeps the Razorpay webhook out of the shared API rate limit", async () => {
+    const headers = { "x-forwarded-for": "198.51.100.5" };
+    for (let i = 0; i < 125; i++) await middleware(req("/api/other", { headers }));
+    expect((await middleware(req("/api/other", { headers }))).status).toBe(429);
+    expect((await middleware(req("/api/payments/webhook", { headers }))).status).toBe(200);
+  });
+});

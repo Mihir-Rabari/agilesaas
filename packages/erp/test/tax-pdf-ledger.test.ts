@@ -1,6 +1,12 @@
 import { createTestDb } from "@agilesaas/db/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LedgerService, assertBalanced, calculateTax, renderInvoicePdf } from "../src";
+import {
+  LedgerService,
+  assertBalanced,
+  isReversalConflict,
+  calculateTax,
+  renderInvoicePdf,
+} from "../src";
 
 describe("tax", () => {
   it("adds exclusive tax per line", () => {
@@ -183,5 +189,22 @@ describe("ledger", () => {
     );
     await expect(t.client.exec("delete from ledger_lines")).rejects.toThrow(/append-only/);
     await expect(t.client.exec("delete from ledger_entries")).rejects.toThrow(/append-only/);
+  });
+
+  it("detects a reversal conflict by SQLSTATE and constraint, not by message text", () => {
+    const pg = { code: "23505", constraint: "ledger_entries_reversal_of_idx" };
+    expect(isReversalConflict(pg)).toBe(true);
+    expect(isReversalConflict(new Error("failed", { cause: pg }))).toBe(true);
+    expect(isReversalConflict(new Error("reversal_of_idx"))).toBe(false);
+    expect(isReversalConflict({ code: "23505", constraint: "other_idx" })).toBe(false);
+  });
+
+  it("deletes an organization that has ledger accounts, entries and lines", async () => {
+    await expect(t.client.exec("delete from ledger_accounts")).rejects.toThrow(/append-only/);
+    await t.client.exec(`delete from organization where id = '${t.orgId}'`);
+    for (const table of ["ledger_lines", "ledger_entries", "ledger_accounts"]) {
+      const r = await t.client.query<{ n: number }>(`select count(*)::int as n from ${table}`);
+      expect(r.rows[0]?.n).toBe(0);
+    }
   });
 });

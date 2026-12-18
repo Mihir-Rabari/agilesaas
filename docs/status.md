@@ -49,7 +49,7 @@ IMPLEMENTED means the code exists and has automated tests. SCAFFOLD means the co
 - **MCP server (fixed).** `/mcp` rejects requests whose `Origin` is not in `MCP_ALLOWED_ORIGINS` (comma separated, empty rejects all browser origins; requests without `Origin` are allowed) and rate limits per client before auth and per user after auth. Tested with in-process servers. Without `Origin` the check does not apply, so it is a browser control only and not authentication.
 - **Deploy gate.** Deploy runs after CI succeeds on main (`workflow_run`). CI runs `pnpm audit:policy` (the ignore list must match the table below and must not be past its review date) and then `pnpm audit --audit-level high`, both blocking. See "Dependency audit" below.
 - **Admin middleware.** It only checks cookie presence. Every console page must call `requireAdmin`, which verifies the session and audits.
-- **Admin MFA (fixed).** `ADMIN_REQUIRE_MFA` blocks users without two-factor enabled. `/security/mfa` enrolls through the Better Auth twoFactor client (password, QR code, backup codes, TOTP verify) and sign-in asks for the code. The admin auth instance always loads the twoFactor plugin. Access decisions in the console layout, `requireAdmin` and the enrollment page re-read `emailVerified` and `twoFactorEnabled` from the database (`loadFreshAdminUser`) instead of trusting the session payload. `createAuth` sets `session.cookieCache.enabled = false` and a test pins it. Server-rendered components and the page guard are tested without a browser. Click-through behavior (the code step after `twoFactorRedirect`, the QR step) is not tested because the admin app has no DOM test environment, and there is no backup-code sign-in UI. Enrollment sits behind the allowlist and verified-email checks but not the MFA requirement, so a password-only session for a not-yet-enrolled admin can enroll an authenticator. Enroll immediately after bootstrap (see the runbook). The window closes once the real admin has enrolled.
+- **Admin MFA (fixed).** `ADMIN_REQUIRE_MFA` blocks users without two-factor enabled. `/security/mfa` enrolls through the Better Auth twoFactor client (password, QR code, backup codes, TOTP verify) and sign-in asks for the code. The admin auth instance always loads the twoFactor plugin. Access decisions in the console layout, `requireAdmin` and the enrollment page re-read `emailVerified` and `twoFactorEnabled` from the database (`loadFreshAdminUser`) instead of trusting the session payload. The re-read catches stale state after enrollment or revocation. It does not prove that a session completed the second factor. For the two-factor session advisory (GHSA-xg6x-h9c9-2m83, fixed in better-auth 1.7), the control is the session cookie cache being off. `createAuth` sets `session.cookieCache.enabled = false` and a test pins it. Server-rendered components and the page guard are tested without a browser. Click-through behavior (the code step after `twoFactorRedirect`, the QR step) is not tested because the admin app has no DOM test environment, and there is no backup-code sign-in UI. Enrollment sits behind the allowlist and verified-email checks but not the MFA requirement, so a password-only session for a not-yet-enrolled admin can enroll an authenticator. Enroll immediately after bootstrap (see the runbook). The window closes once the real admin has enrolled.
 - **ERP (fixed).** `calculateTax`, `renderInvoicePdf` and `LedgerService` (accounts, balanced append-only entries, reversal, trial balance) are tested on PGlite. Reversal is once per entry: `ledger_entries.reversal_of` has a unique index and `reverse` rejects a second call (a concurrent pair yields one success). Trial balance takes a currency (default INR) and `isBalanced` checks each currency separately. The database also enforces integrity: a deferred constraint trigger rejects an entry whose lines do not balance at commit, and triggers block UPDATE on `ledger_lines` and `ledger_entries` and block DELETE except as a cascade from the parent row (migration `0004_ledger_integrity_triggers`). A superuser or table owner can still disable triggers, so a dedicated application role without ownership is the stronger control and is not set up here. Not wired into `InvoiceService` and there are no UI or API routes yet.
 - **First admin (fixed).** `pnpm bootstrap-admin <email>` is a dry run by default. It prints the target database host and name and the account (id, name, creation time). Add `--yes` to write. The update and the `admin.bootstrap` audit row happen in one transaction, the audit `actorId` is `operator:<name>` (from `--operator`, `BOOTSTRAP_OPERATOR` or the OS user), and an already verified account writes nothing. It still verifies whichever account holds the email, because the web app does not prove email ownership, so the operator must check the account first. See [runbook-first-admin.md](runbook-first-admin.md). Tested on PGlite.
 - **Analytics and observability.** Thin wrappers with unit tests only.
@@ -104,3 +104,33 @@ Ignore review by: 2027-03-17
 ## Security notes
 
 The web app CSP allows `'unsafe-inline'` for scripts because pages are statically rendered and cannot carry a per-request nonce. This is documented in `apps/web/src/lib/security.ts` and [security.md](security.md). The admin app also allows it for Next.js bootstrap scripts but loads no third-party scripts.
+
+## Changelog: latest and most secure versions pass (2026-12-18)
+
+Moved:
+
+- Node 24, pnpm 12, TypeScript 6, ESLint 10, vitest 5, tsup 9, pino 10, ioredis 6, posthog 6, OpenTelemetry, GitHub Actions and the Terraform AWS provider 6.
+- Next 16, Tailwind 4, zod 4, `@modelcontextprotocol/sdk` 1.32.
+- AI SDK 7 (`ai`, `@ai-sdk/react`, `@ai-sdk/amazon-bedrock`).
+- better-auth 1.7 with MCP OAuth on `@better-auth/mcp`. All twelve ignored advisories are fixed, so `audit.ignore` is empty and the two rows once marked "Unproven" (GHSA-9h47-pqcx-hjr4, GHSA-fmh4-wcc4-5jm3) no longer exist. `pnpm audit --prod` is clean.
+
+Review items closed in this pass:
+
+- Ledger: deleting an organization failed once accounts had lines, because `ledger_lines.account_id` was `ON DELETE RESTRICT`. Migration `0007_ledger_lines_account_cascade` makes it `CASCADE`. Direct account deletes stay blocked by the `ledger_lines` delete trigger, and a test covers both paths.
+- Ledger: reversal race detection checks SQLSTATE `23505` and the constraint name through the error cause chain instead of matching message text.
+- Web edge middleware warns when `X-Forwarded-For` is shorter than `TRUSTED_PROXY_HOPS` and no longer applies the shared `/api/` rate limit to `/api/payments/webhook`. The webhook handler verifies the signature and deduplicates on the body hash.
+- A test now pins that a new `subscription.charged` event reactivates a halted subscription.
+- The admin MFA text names the cookie cache setting as the control for the two-factor advisory.
+
+Not upgraded:
+
+- TypeScript 7, because typescript-eslint supports only `<6.1.0`.
+- posthog-node 6.12 and newer patch releases of the AI SDK packages, because they are inside the `minimumReleaseAge` window.
+- Next 16 `proxy` file convention, because it runs on Node only. Both apps keep `middleware.ts` on the edge.
+
+Still unverified against live services:
+
+- Amazon Bedrock model calls, Razorpay checkout and webhooks, Composio connect flow, SMTP and SES delivery, Redis rate limiting.
+- Docker image builds, `terraform plan` and `apply` (only `terraform validate` runs here).
+- The admin MFA browser flow (QR and code steps) and the OAuth and MCP authorization flow end to end.
+- Migrations on a managed Postgres. Tests use PGlite.

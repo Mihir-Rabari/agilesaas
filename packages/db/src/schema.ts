@@ -495,7 +495,9 @@ export const ledgerLines = pgTable(
       .references(() => ledgerEntries.id, { onDelete: "cascade" }),
     accountId: text("account_id")
       .notNull()
-      .references(() => ledgerAccounts.id, { onDelete: "restrict" }),
+      // Cascade so deleting an organization can remove its accounts. Direct deletes stay blocked
+      // because the ledger_lines delete trigger rejects a line whose entry still exists.
+      .references(() => ledgerAccounts.id, { onDelete: "cascade" }),
     debit: bigint("debit", { mode: "number" }).notNull().default(0),
     credit: bigint("credit", { mode: "number" }).notNull().default(0),
   },

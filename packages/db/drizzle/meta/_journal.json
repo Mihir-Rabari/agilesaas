@@ -50,6 +50,13 @@
       "when": 1797594196682,
       "tag": "0006_add_oauth_provider_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797594474131,
+      "tag": "0007_ledger_lines_account_cascade",
+      "breakpoints": true
     }
   ]
 }

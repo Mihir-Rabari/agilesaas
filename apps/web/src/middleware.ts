@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { MemoryRateLimiter, rateLimitHeaders } from "@agilesaas/security/rate-limit";
 import { rateLimitIdentity } from "@agilesaas/security/identity";
-import { clientIpFromForwarded, trustedHopsFromEnv } from "@agilesaas/security/client-ip";
+import {
+  clientIpFromForwarded,
+  trustedHopsFromEnv,
+  warnShortForwardedChain,
+} from "@agilesaas/security/client-ip";
 import { hasSessionCookie } from "@/lib/cookies";
 import { webSecurityHeaders } from "@/lib/security";
 
@@ -27,14 +31,17 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     return withHeaders(NextResponse.redirect(url), requestId);
   }
 
-  if (pathname.startsWith("/api/") && pathname !== "/api/health") {
-    const ip = rateLimitIdentity(
-      clientIpFromForwarded(
-        req.headers.get("x-forwarded-for"),
-        trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS),
-      ),
-      req.headers,
-    );
+  // The webhook is signature-verified and deduplicated in its handler. Keep Razorpay
+  // deliveries out of the shared per-IP bucket so they cannot be starved by other traffic.
+  if (
+    pathname.startsWith("/api/") &&
+    pathname !== "/api/health" &&
+    pathname !== "/api/payments/webhook"
+  ) {
+    const forwarded = req.headers.get("x-forwarded-for");
+    const hops = trustedHopsFromEnv(process.env.TRUSTED_PROXY_HOPS);
+    warnShortForwardedChain(forwarded, hops);
+    const ip = rateLimitIdentity(clientIpFromForwarded(forwarded, hops), req.headers);
     const result = await limiter.consume(ip);
     if (!result.allowed) {
       const res = NextResponse.json({ error: "rate limited" }, { status: 429 });

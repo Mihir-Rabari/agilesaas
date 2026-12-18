@@ -105,4 +105,28 @@ describe("POST /api/payments/webhook", () => {
     const [row] = await t.db.select().from(subscriptions);
     expect(row?.status).toBe("halted");
   });
+
+  it("reactivates a halted subscription on a genuinely new charged event", async () => {
+    const sub = (event: string, periodEnd: number) =>
+      JSON.stringify({
+        event,
+        payload: {
+          subscription: {
+            entity: {
+              id: "sub_1",
+              plan_id: "plan_x",
+              current_end: periodEnd,
+              notes: { userId: "u1", planId: "pro" },
+            },
+          },
+        },
+      });
+    const send = async (raw: string, id: string) =>
+      post(raw, signRazorpayWebhookForTest(raw, SECRET), id);
+    await send(sub("subscription.charged", 1_700_000_000), "e1");
+    await send(sub("subscription.halted", 1_700_000_000), "e2");
+    await send(sub("subscription.charged", 1_702_592_000), "e3");
+    const [row] = await t.db.select().from(subscriptions);
+    expect(row?.status).toBe("active");
+  });
 });
