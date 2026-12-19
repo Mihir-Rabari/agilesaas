@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildRules, inlineScriptHashes } from "../scripts/csp-hashes.mjs";
@@ -67,5 +67,39 @@ describe.skipIf(!existsSync(built) || !existsSync(manifest))("built output", () 
     for (const h of hashes) expect(csp).toContain(`'sha256-${h}'`);
     const scriptSrc = csp.split("; ").find((d) => d.startsWith("script-src")) ?? "";
     expect(scriptSrc).not.toContain("'unsafe-inline'");
+  });
+});
+
+describe("dynamic route coverage", () => {
+  const appDir = path.resolve(__dirname, "../src/app");
+  // Route files that are prerendered or static and get build-time hashes (or no HTML at all).
+  const STATIC_ENTRIES = new Set([
+    "(marketing)",
+    "llms.txt",
+    "llms-full.txt",
+    "feed.xml",
+    "robots.ts",
+    "sitemap.ts",
+    "layout.tsx",
+  ]);
+  const DYNAMIC_API = /\b(cookies|headers|connection)\(\)|force-dynamic/;
+
+  function files(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)],
+    );
+  }
+
+  it("lists every top-level app entry as either a dynamic prefix or a known static entry", () => {
+    const dynamic = new Set(DYNAMIC_PREFIXES.map((p) => p.slice(1)));
+    const unknown = readdirSync(appDir).filter((n) => !dynamic.has(n) && !STATIC_ENTRIES.has(n));
+    expect(unknown).toEqual([]);
+  });
+
+  it("keeps request-time APIs out of the static (marketing) pages", () => {
+    const offenders = files(path.join(appDir, "(marketing)")).filter(
+      (f) => /\.(tsx?|mjs)$/.test(f) && DYNAMIC_API.test(readFileSync(f, "utf8")),
+    );
+    expect(offenders).toEqual([]);
   });
 });
