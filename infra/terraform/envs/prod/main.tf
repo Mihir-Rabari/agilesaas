@@ -187,6 +187,7 @@ module "database" {
   allowed_security_group_ids = [module.svc_web.security_group_id, module.svc_admin.security_group_id, module.svc_mcp.security_group_id, module.migrate.security_group_id]
   instance_class             = var.db_instance_class
   multi_az                   = var.db_multi_az
+  create_read_replica        = var.db_read_replica
   deletion_protection        = var.db_deletion_protection
   skip_final_snapshot        = var.environment != "prod"
   backup_retention_days      = var.environment == "prod" ? 14 : 3
@@ -339,6 +340,7 @@ module "monitoring" {
   cluster_name           = module.cluster.cluster_name
   alb_arn_suffix         = module.alb.arn_suffix
   db_instance_identifier = module.database.identifier
+  db_replica_identifiers = module.database.replica_identifiers
   redis_node_ids         = module.redis.node_ids
   waf_web_acl_name       = module.waf.web_acl_name
   services = {
@@ -369,6 +371,16 @@ module "waf_cloudfront" {
   scope     = "CLOUDFRONT"
 }
 
+# One alarm per CloudFront web ACL, in us-east-1 where its metrics are published.
+module "monitoring_cloudfront" {
+  count        = var.enable_cloudfront ? 1 : 0
+  source       = "../../modules/monitoring-cloudfront"
+  providers    = { aws = aws.us_east_1 }
+  name         = local.name
+  web_acl_name = module.waf_cloudfront[0].web_acl_name
+  alarm_email  = var.alarm_email
+}
+
 module "cloudfront" {
   count                  = var.enable_cloudfront ? 1 : 0
   source                 = "../../modules/cloudfront"
@@ -378,4 +390,19 @@ module "cloudfront" {
   aliases                = var.cloudfront_certificate_arn == "" ? [] : [var.web_domain]
   certificate_arn        = var.cloudfront_certificate_arn
   web_acl_arn            = module.waf_cloudfront[0].web_acl_arn
+}
+
+# Fails plan and apply if a replica has no ReplicaLag alarm or the CloudFront ACL has no alarm.
+# A check block would only warn, so this uses preconditions.
+resource "terraform_data" "monitoring_coverage" {
+  lifecycle {
+    precondition {
+      condition     = toset(module.database.replica_identifiers) == toset(keys(module.monitoring.replica_lag_alarm_names))
+      error_message = "Every read replica needs a ReplicaLag alarm. Pass module.database.replica_identifiers to module.monitoring."
+    }
+    precondition {
+      condition     = length(module.waf_cloudfront) == length(module.monitoring_cloudfront)
+      error_message = "The CloudFront web ACL needs its blocked-requests alarm. Add it to module.monitoring_cloudfront."
+    }
+  }
 }

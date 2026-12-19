@@ -372,7 +372,7 @@ resource "aws_cloudwatch_metric_alarm" "redis_evictions" {
 }
 
 # ---------------------------------------------------------------------------------------------
-# WAF (regional web ACL on the ALB). The CloudFront web ACL publishes to us-east-1 and is not covered.
+# WAF (regional web ACL on the ALB)
 # ---------------------------------------------------------------------------------------------
 
 resource "aws_cloudwatch_metric_alarm" "waf_blocked" {

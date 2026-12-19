@@ -30,24 +30,25 @@ The ALB target group uses these paths. ECS replaces tasks that fail them, and de
 
 The `monitoring` module creates, per environment, one SNS topic `<name>-alarms` (set `alarm_email` to subscribe and confirm the email AWS sends) and these alarms. Every alarm notifies the topic, and most also notify on recovery. Each alarm description names its runbook section below.
 
-| Alarm                             | Condition (default)                                                              | Runbook                                       |
-| --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------- |
-| `<name>-<svc>-cpu-high`           | ECS CPU average above 85% for 2 x 5 min                                          | [ECS CPU high](#ecs-cpu-high)                 |
-| `<name>-<svc>-memory-high`        | ECS memory average above 85% for 2 x 5 min                                       | [ECS memory high](#ecs-memory-high)           |
-| `<name>-<svc>-5xx-rate`           | Target 5xx above 5% of requests, 2 x 5 min, ignored under 20 requests per period | [ALB 5xx rate](#alb-5xx-rate)                 |
-| `<name>-alb-5xx`                  | More than 10 ALB generated 5xx in 5 min                                          | [ALB 5xx rate](#alb-5xx-rate)                 |
-| `<name>-<svc>-response-time-p95`  | p95 target response time above 1 s for 3 x 5 min                                 | [ALB response time](#alb-response-time)       |
-| `<name>-<svc>-response-time-p99`  | p99 target response time above 3 s for 3 x 5 min                                 | [ALB response time](#alb-response-time)       |
-| `<name>-<svc>-unhealthy-hosts`    | Any unhealthy target for 3 x 1 min                                               | [ALB unhealthy hosts](#alb-unhealthy-hosts)   |
-| `<name>-<svc>-error-logs`         | More than 10 `error` or `fatal` log lines in 5 min (log metric filter)           | [Error logs](#error-logs)                     |
-| `<name>-db-cpu-high`              | RDS CPU average above 80% for 3 x 5 min                                          | [RDS CPU high](#rds-cpu-high)                 |
-| `<name>-db-connections-high`      | More than 60 connections for 2 x 5 min (`db_connections_alarm`)                  | [RDS connections high](#rds-connections-high) |
-| `<name>-db-free-storage-low`      | Free storage under 5 GiB                                                         | [RDS free storage low](#rds-free-storage-low) |
-| `<name>-db-replica-lag-<id>`      | Replica lag above 60 s for 5 min. Only created for `db_replica_identifiers`      | [RDS replica lag](#rds-replica-lag)           |
-| `<name>-redis-cpu-high-<node>`    | Redis engine CPU above 80% for 3 x 5 min                                         | [Redis CPU high](#redis-cpu-high)             |
-| `<name>-redis-memory-high-<node>` | Redis memory above 80% for 2 x 5 min                                             | [Redis memory high](#redis-memory-high)       |
-| `<name>-redis-evictions-<node>`   | One or more evicted keys in 5 min                                                | [Redis evictions](#redis-evictions)           |
-| `<name>-waf-blocked-spike`        | The ALB web ACL blocked more than 500 requests in 5 min                          | [WAF blocked spike](#waf-blocked-spike)       |
+| Alarm                                 | Condition (default)                                                                                   | Runbook                                       |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `<name>-<svc>-cpu-high`               | ECS CPU average above 85% for 2 x 5 min                                                               | [ECS CPU high](#ecs-cpu-high)                 |
+| `<name>-<svc>-memory-high`            | ECS memory average above 85% for 2 x 5 min                                                            | [ECS memory high](#ecs-memory-high)           |
+| `<name>-<svc>-5xx-rate`               | Target 5xx above 5% of requests, 2 x 5 min, ignored under 20 requests per period                      | [ALB 5xx rate](#alb-5xx-rate)                 |
+| `<name>-alb-5xx`                      | More than 10 ALB generated 5xx in 5 min                                                               | [ALB 5xx rate](#alb-5xx-rate)                 |
+| `<name>-<svc>-response-time-p95`      | p95 target response time above 1 s for 3 x 5 min                                                      | [ALB response time](#alb-response-time)       |
+| `<name>-<svc>-response-time-p99`      | p99 target response time above 3 s for 3 x 5 min                                                      | [ALB response time](#alb-response-time)       |
+| `<name>-<svc>-unhealthy-hosts`        | Any unhealthy target for 3 x 1 min                                                                    | [ALB unhealthy hosts](#alb-unhealthy-hosts)   |
+| `<name>-<svc>-error-logs`             | More than 10 `error` or `fatal` log lines in 5 min (log metric filter)                                | [Error logs](#error-logs)                     |
+| `<name>-db-cpu-high`                  | RDS CPU average above 80% for 3 x 5 min                                                               | [RDS CPU high](#rds-cpu-high)                 |
+| `<name>-db-connections-high`          | More than 60 connections for 2 x 5 min (`db_connections_alarm`)                                       | [RDS connections high](#rds-connections-high) |
+| `<name>-db-free-storage-low`          | Free storage under 5 GiB                                                                              | [RDS free storage low](#rds-free-storage-low) |
+| `<name>-db-replica-lag-<id>`          | Replica lag above 60 s for 5 min. One per replica from `module.database.replica_identifiers`          | [RDS replica lag](#rds-replica-lag)           |
+| `<name>-redis-cpu-high-<node>`        | Redis engine CPU above 80% for 3 x 5 min                                                              | [Redis CPU high](#redis-cpu-high)             |
+| `<name>-redis-memory-high-<node>`     | Redis memory above 80% for 2 x 5 min                                                                  | [Redis memory high](#redis-memory-high)       |
+| `<name>-redis-evictions-<node>`       | One or more evicted keys in 5 min                                                                     | [Redis evictions](#redis-evictions)           |
+| `<name>-waf-blocked-spike`            | The ALB web ACL blocked more than 500 requests in 5 min                                               | [WAF blocked spike](#waf-blocked-spike)       |
+| `<name>-waf-cloudfront-blocked-spike` | The CloudFront web ACL blocked more than 500 requests in 5 min. Only when `enable_cloudfront` is true | [WAF blocked spike](#waf-blocked-spike)       |
 
 `<svc>` is `web`, `admin` or `mcp`. Thresholds are module variables (`cpu_alarm_percent`, `alb_5xx_rate_percent`, `response_time_p95_seconds`, `db_connections_alarm`, `waf_blocked_alarm` and so on in `infra/terraform/modules/monitoring/variables.tf`). They are starting points, not measurements. Tune them after a week of real traffic.
 
@@ -57,8 +58,8 @@ The log metric filter matches `{ $.level = "error" || $.level = "fatal" }` on `/
 
 Gaps in coverage:
 
-- `ReplicaLag` only exists for read replicas. The stack runs Multi-AZ, not replicas, so no lag alarm is created until you add a replica and list it in `db_replica_identifiers` (the env `monitoring` block).
-- The CloudFront web ACL (`waf_cloudfront`) publishes metrics to us-east-1. The WAF alarm covers only the ALB web ACL.
+- `ReplicaLag` only exists for read replicas. `db_read_replica` is true by default in `envs/prod` and false in `envs/dev`. The env passes `module.database.replica_identifiers` to the monitoring module, so each replica gets an alarm. A `terraform_data.monitoring_coverage` precondition in each env fails plan or apply if a replica has no alarm. Multi-AZ standbys publish no `ReplicaLag`. Nothing was applied to AWS, so the replica and alarm are validated by `terraform validate` only.
+- The CloudFront alarm lives in `modules/monitoring-cloudfront`, called with the `us_east_1` provider, because CloudFront web ACL metrics are published in us-east-1 and an alarm can only notify an SNS topic in its own region. It has its own topic `<name>-alarms-us-east-1` and the same `alarm_email` subscription. That email subscription needs a separate confirmation click. The alarm uses dimensions `WebACL`, `Rule=ALL` and `Region=Global`. The AWS WAF metrics page says `Region` is "required for all protected resource types except for Amazon CloudFront distributions", so `Global` is not confirmed by the docs. Before relying on it, open CloudWatch in us-east-1, find the `AWS/WAFV2` metrics for the ACL and check its dimensions. If there is no `Region` dimension, set `region_dimension = null` in the module call. The CloudFront alarm is not on a dashboard.
 - There is no pager integration, only email through SNS, and no synthetic checks.
 
 ## Runbooks
