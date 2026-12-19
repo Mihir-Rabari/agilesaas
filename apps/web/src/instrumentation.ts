@@ -18,6 +18,10 @@ async function startObservability(env: ReturnType<typeof import("@agilesaas/conf
     await import("@agilesaas/observability");
   // Traces go to the ADOT collector sidecar when OTEL_EXPORTER_OTLP_ENDPOINT is set.
   initTelemetry({ serviceName: env.SERVICE_NAME, endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT });
+  if (env.OTEL_EXPORTER_OTLP_ENDPOINT) {
+    const { registerAiTelemetry } = await import("@agilesaas/ai");
+    registerAiTelemetry();
+  }
   if (env.NODE_ENV === "production") {
     installProcessErrorHandlers(createLogger({ service: env.SERVICE_NAME, level: env.LOG_LEVEL }));
   }

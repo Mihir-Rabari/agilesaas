@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Writable } from "node:stream";
-import { trace } from "@opentelemetry/api";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace";
 import {
   createLogger,
   getRequestId,
@@ -74,6 +75,71 @@ describe("health", () => {
 describe("telemetry", () => {
   it("is a no-op without endpoint", async () => {
     await expect(initTelemetry({ serviceName: "x" })()).resolves.toBeUndefined();
+  });
+});
+
+/** Keeps exported spans. InMemorySpanExporter clears them on shutdown, which flushes the batch. */
+function collector() {
+  const spans: ReadableSpan[] = [];
+  const exporter: SpanExporter = {
+    export(batch, done) {
+      spans.push(...batch);
+      done({ code: 0 });
+    },
+    shutdown: async () => {},
+  };
+  return { spans, exporter };
+}
+
+const dump = (spans: ReadableSpan[]) =>
+  JSON.stringify(spans.map((s) => ({ s: s.status, a: s.attributes, e: s.events })));
+
+describe("postgres tracing", () => {
+  // Each test starts its own SDK. Drop the previous global provider so the new one registers.
+  afterEach(() => trace.disable());
+
+  it("records a query span with the SQL text and without bound values", async () => {
+    const c = collector();
+    const shutdown = initTelemetry({
+      serviceName: "t",
+      endpoint: "http://127.0.0.1:1",
+      traceExporter: c.exporter,
+    });
+    const secret = "param-value-that-must-not-leak";
+    try {
+      // Import after the SDK starts so the instrumentation can patch the driver.
+      const { default: pg } = await import("pg");
+      const client = new pg.Client({ host: "127.0.0.1", port: 1 });
+      await client.connect().catch(() => undefined);
+      await client.query("select $1::text as v", [secret]).catch(() => undefined);
+    } finally {
+      await shutdown();
+    }
+    const query = c.spans.find((s) => s.name.startsWith("pg.query"));
+    expect(query?.attributes["db.system.name"]).toBe("postgresql");
+    expect(query?.attributes["db.query.text"]).toBe("select $1::text as v");
+    expect(dump(c.spans)).not.toContain(secret);
+  });
+
+  it("cuts Drizzle query params from span status and exception events", async () => {
+    const c = collector();
+    const shutdown = initTelemetry({
+      serviceName: "t",
+      endpoint: "http://127.0.0.1:1",
+      traceExporter: c.exporter,
+    });
+    const err = new Error('Failed query: select * from "user" where email = $1\nparams: a@b.co');
+    trace.getTracer("lib").startActiveSpan("db findOne user", (span) => {
+      span.recordException(err);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: err.message });
+      span.end();
+    });
+    await shutdown();
+    expect(c.spans).toHaveLength(1);
+    expect(dump(c.spans)).not.toContain("a@b.co");
+    expect(c.spans[0]?.status.message).toBe(
+      'Failed query: select * from "user" where email = $1\nparams: [redacted]',
+    );
   });
 });
 

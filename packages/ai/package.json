@@ -15,10 +15,13 @@
   "dependencies": {
     "@agilesaas/config": "workspace:*",
     "@ai-sdk/amazon-bedrock": "^5.0.165",
+    "@ai-sdk/otel": "1.0.201",
     "ai": "^7.1.10",
     "zod": "^4.6.0"
   },
   "devDependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
     "vitest": "^5.1.2"
   }
 }
