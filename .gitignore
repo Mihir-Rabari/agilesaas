@@ -12,4 +12,6 @@ coverage
 next-env.d.ts
 infra/terraform/modules/**/.terraform.lock.hcl
 test-results
+test-results-csp
 playwright-report
+playwright-report-csp

@@ -85,7 +85,7 @@ pnpm build
 scripts/tf-validate.sh
 ```
 
-CI runs the same JavaScript checks, a Docker build of every image (nothing pushed) and a secrets scan (`.github/workflows/ci.yml`). Browser tests live in `tools/e2e` and run with `pnpm --filter @agilesaas/e2e install:browser` then `pnpm --filter @agilesaas/e2e test:e2e` against a migrated Postgres (`DATABASE_URL`). They are a separate workflow, `e2e.yml`. Steps that need your AWS and provider accounts are in [docs/launch-checklist.md](docs/launch-checklist.md).
+CI runs the same JavaScript checks, a Docker build of every image (nothing pushed) and a secrets scan (`.github/workflows/ci.yml`). Browser tests live in `tools/e2e` and run with `pnpm --filter @agilesaas/e2e install:browser` then `pnpm --filter @agilesaas/e2e test:e2e` against a migrated Postgres (`DATABASE_URL`). They are a separate workflow, `e2e.yml`, which also builds both apps and runs the production-mode CSP suite (`pnpm --filter @agilesaas/e2e test:csp`). Steps that need your AWS and provider accounts are in [docs/launch-checklist.md](docs/launch-checklist.md).
 
 ## Configure
 

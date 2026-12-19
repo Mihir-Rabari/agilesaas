@@ -28,4 +28,4 @@ WORKDIR /repo/apps/mcp-server
 USER app
 EXPOSE 3100
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD wget -qO- http://127.0.0.1:3100/healthz || exit 1
-CMD ["node", "dist/main.js"]
+CMD ["node", "--import", "./dist/instrument.js", "dist/main.js"]

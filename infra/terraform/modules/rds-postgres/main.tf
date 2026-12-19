@@ -86,3 +86,32 @@ resource "aws_db_instance" "this" {
   apply_immediately            = false
   tags                         = var.tags
 }
+
+# Optional read replica in the same region. Postgres replicas take their storage encryption, credentials
+# and database from the source, so only sizing, network and parameters are set here. The source needs
+# backup_retention_period above 0, which every env sets. Replica lag is alarmed by the monitoring module
+# through the replica_identifiers output.
+resource "aws_db_instance" "replica" {
+  count                        = var.create_read_replica ? 1 : 0
+  identifier                   = "${var.name}-replica"
+  replicate_source_db          = aws_db_instance.this.identifier
+  instance_class               = coalesce(var.replica_instance_class, var.instance_class)
+  storage_type                 = "gp3"
+  parameter_group_name         = aws_db_parameter_group.this.name
+  vpc_security_group_ids       = [aws_security_group.db.id]
+  publicly_accessible          = false
+  multi_az                     = false
+  skip_final_snapshot          = true
+  auto_minor_version_upgrade   = true
+  performance_insights_enabled = true
+  copy_tags_to_snapshot        = true
+  apply_immediately            = false
+  tags                         = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.backup_retention_days > 0
+      error_message = "A read replica needs backup_retention_days above 0 on the source."
+    }
+  }
+}

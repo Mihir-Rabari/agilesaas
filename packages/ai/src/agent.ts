@@ -1,4 +1,5 @@
 import { generateText, isStepCount, streamText, type LanguageModel, type ModelMessage } from "ai";
+import { AI_TELEMETRY } from "./telemetry";
 import { ToolRegistry, type ToolContext } from "./tools";
 
 export interface AgentOptions {
@@ -22,6 +23,7 @@ export function createAgent(options: AgentOptions): Agent {
     instructions: options.system,
     tools: options.registry.toAiTools(ctx),
     stopWhen: isStepCount(maxSteps),
+    telemetry: AI_TELEMETRY,
   });
   return {
     async run(messages, ctx = {}) {

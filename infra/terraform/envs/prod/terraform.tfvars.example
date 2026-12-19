@@ -14,6 +14,7 @@ vpc_cidr               = "10.10.0.0/16"
 single_nat_gateway     = false
 db_instance_class      = "db.t4g.small"
 db_multi_az            = true
+db_read_replica        = false # set true for a warm standby or once reads are routed; the ReplicaLag alarm follows
 db_deletion_protection = true
 redis_node_type        = "cache.t4g.small"
 redis_nodes            = 2

@@ -19,6 +19,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Boots the built mcp-server bundle and checks /healthz, so bundling regressions fail here.
+      - run: pnpm --filter @agilesaas/mcp-server smoke:dist
       - run: pnpm audit:policy
       - run: pnpm audit --audit-level high
 

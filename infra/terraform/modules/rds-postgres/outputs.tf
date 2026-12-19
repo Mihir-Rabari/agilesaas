@@ -14,6 +14,11 @@ output "identifier" {
   value = aws_db_instance.this.identifier
 }
 
+output "replica_identifiers" {
+  description = "Identifiers of read replicas. Pass to the monitoring module as db_replica_identifiers."
+  value       = aws_db_instance.replica[*].identifier
+}
+
 output "security_group_id" {
   value = aws_security_group.db.id
 }

@@ -1,11 +1,11 @@
 import { schema, type AnyDatabase } from "@agilesaas/db";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { LedgerService } from "./ledger";
 import { fromMinor, toMinor } from "./money";
 import { calculateTax } from "./tax";
 
-const { crmContacts, erpInvoices, ledgerEntries } = schema;
+const { crmContacts, erpInvoices, erpInvoicePayments, ledgerEntries } = schema;
 
 export const CONTACT_NOT_FOUND = "Contact not found in this organization";
 
@@ -24,15 +24,42 @@ export const invoiceInput = z.object({
 });
 export type InvoiceInput = z.input<typeof invoiceInput>;
 
-export const INVOICE_STATUSES = ["draft", "issued", "paid", "void"] as const;
+export const INVOICE_STATUSES = ["draft", "issued", "partially_paid", "paid", "void"] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
 const TRANSITIONS: Record<InvoiceStatus, InvoiceStatus[]> = {
   draft: ["issued", "void"],
-  issued: ["paid", "void"],
+  // Voiding is blocked once any payment exists. There is no refund flow, so a paid or partly
+  // paid invoice stays on the books. Move to partially_paid and paid only by recording payments.
+  issued: ["partially_paid", "paid", "void"],
+  partially_paid: ["paid"],
   paid: [],
   void: [],
 };
+
+export const PAYMENT_METHODS = ["cash", "bank_transfer", "card", "upi", "cheque", "other"] as const;
+
+export const paymentInput = z.object({
+  /** Decimal amount in the invoice currency, at most two decimals, above zero. */
+  amount: z
+    .number()
+    .positive()
+    .max(1_000_000_000)
+    .refine((n) => Math.abs(toMinor(n) / 100 - n) < 1e-9, "At most two decimal places"),
+  method: z.enum(PAYMENT_METHODS).default("other"),
+  reference: z.string().max(200).optional(),
+  paidAt: z.coerce.date().optional(),
+});
+export type PaymentInput = z.input<typeof paymentInput>;
+
+export const OVERPAYMENT = "Payment exceeds the outstanding amount";
+export const NOT_PAYABLE = "Cannot record a payment on an invoice that is";
+
+/** Paid and outstanding amounts derived from the payment rows, as decimal strings. */
+export function balanceOf(total: string, paidMinor: number) {
+  const totalMinor = toMinor(Number(total));
+  return { paid: fromMinor(paidMinor), outstanding: fromMinor(totalMinor - paidMinor) };
+}
 
 /** Net total before tax. Use `calculateTax` for tax-inclusive totals. */
 export function computeTotal(
@@ -155,41 +182,163 @@ export class InvoiceService {
       .select()
       .from(erpInvoices)
       .where(and(eq(erpInvoices.organizationId, orgId), eq(erpInvoices.id, id)));
-    return row ?? null;
+    if (!row) return null;
+    const paid = await this.paidMinor(this.db, orgId, [id]);
+    return { ...row, ...balanceOf(row.total, paid.get(id) ?? 0) };
   }
 
-  list(orgId: string) {
-    return this.db
+  async list(orgId: string) {
+    const rows = await this.db
       .select()
       .from(erpInvoices)
       .where(eq(erpInvoices.organizationId, orgId))
       .orderBy(desc(erpInvoices.createdAt));
+    const paid = await this.paidMinor(
+      this.db,
+      orgId,
+      rows.map((r) => r.id),
+    );
+    return rows.map((r) => ({ ...r, ...balanceOf(r.total, paid.get(r.id) ?? 0) }));
+  }
+
+  /** Payments recorded against one invoice, oldest first. Empty when the invoice is not in the org. */
+  listPayments(orgId: string, invoiceId: string) {
+    return this.db
+      .select()
+      .from(erpInvoicePayments)
+      .where(
+        and(
+          eq(erpInvoicePayments.organizationId, orgId),
+          eq(erpInvoicePayments.invoiceId, invoiceId),
+        ),
+      )
+      .orderBy(erpInvoicePayments.paidAt, erpInvoicePayments.createdAt);
+  }
+
+  private async paidMinor(db: AnyDatabase, orgId: string, ids: string[]) {
+    const out = new Map<string, number>();
+    if (ids.length === 0) return out;
+    const rows = await db
+      .select({
+        id: erpInvoicePayments.invoiceId,
+        paid: sql<string>`coalesce(sum(${erpInvoicePayments.amount}), 0)::text`,
+      })
+      .from(erpInvoicePayments)
+      .where(
+        and(
+          eq(erpInvoicePayments.organizationId, orgId),
+          inArray(erpInvoicePayments.invoiceId, ids),
+        ),
+      )
+      .groupBy(erpInvoicePayments.invoiceId);
+    for (const r of rows) out.set(r.id, toMinor(Number(r.paid)));
+    return out;
   }
 
   /**
-   * Moves an invoice along draft -> issued -> paid, or to void from draft or issued. Paying
-   * posts debit cash, credit receivable for the total, and voiding posts a reversing ledger entry
-   * for the invoice posting, both in the same transaction as the status change. Returns null
-   * when the invoice is not in this organization. Throws on a move the status graph forbids.
+   * Records a payment and posts debit cash, credit receivable for exactly that amount. The invoice
+   * row is locked (SELECT ... FOR UPDATE) for the whole transaction, so two payments racing past
+   * the outstanding amount are serialized and the second one is rejected. The invoice becomes
+   * partially_paid, or paid once the payments add up to the total. Only issued and partially_paid
+   * invoices accept payments. Returns null when the invoice is not in this organization.
+   */
+  async recordPayment(orgId: string, id: string, input: PaymentInput) {
+    const data = paymentInput.parse(input);
+    return this.db.transaction(async (rawTx) => {
+      const tx = rawTx as unknown as AnyDatabase;
+      const invoice = await this.lock(tx, orgId, id);
+      if (!invoice) return null;
+      return this.payIn(tx, orgId, invoice, toMinor(data.amount), data);
+    });
+  }
+
+  private async lock(tx: AnyDatabase, orgId: string, id: string) {
+    const [row] = await tx
+      .select()
+      .from(erpInvoices)
+      .where(and(eq(erpInvoices.organizationId, orgId), eq(erpInvoices.id, id)))
+      .for("update");
+    return row;
+  }
+
+  private async payIn(
+    tx: AnyDatabase,
+    orgId: string,
+    invoice: typeof erpInvoices.$inferSelect,
+    amountMinor: number,
+    data: Pick<z.output<typeof paymentInput>, "method" | "reference" | "paidAt">,
+  ) {
+    if (invoice.status !== "issued" && invoice.status !== "partially_paid") {
+      throw new Error(`${NOT_PAYABLE} ${invoice.status}`);
+    }
+    const paid = (await this.paidMinor(tx, orgId, [invoice.id])).get(invoice.id) ?? 0;
+    const outstanding = toMinor(Number(invoice.total)) - paid;
+    if (amountMinor > outstanding) throw new Error(OVERPAYMENT);
+    const { cash, receivable } = INVOICE_ACCOUNTS;
+    for (const a of [cash, receivable]) {
+      await this.ledger.ensureAccount(orgId, a.code, a.name, a.type, tx);
+    }
+    const entry = await this.ledger.postWithin(tx, orgId, {
+      memo: `Payment for invoice ${invoice.number}`,
+      currency: invoice.currency,
+      reference: paymentReference(invoice.id),
+      lines: [
+        { account: cash.code, debit: amountMinor },
+        { account: receivable.code, credit: amountMinor },
+      ],
+    });
+    const [payment] = await tx
+      .insert(erpInvoicePayments)
+      .values({
+        organizationId: orgId,
+        invoiceId: invoice.id,
+        amount: fromMinor(amountMinor),
+        method: data.method,
+        reference: data.reference,
+        paidAt: data.paidAt ?? new Date(),
+        ledgerEntryId: entry.id,
+      })
+      .returning();
+    const settled = amountMinor === outstanding;
+    const [row] = await tx
+      .update(erpInvoices)
+      .set({ status: settled ? "paid" : "partially_paid" })
+      .where(eq(erpInvoices.id, invoice.id))
+      .returning();
+    return {
+      invoice: { ...row!, ...balanceOf(row!.total, paid + amountMinor) },
+      payment: payment!,
+    };
+  }
+
+  /**
+   * Moves an invoice along draft -> issued, to void from draft or issued, or to paid. Moving to
+   * paid records one payment for the whole outstanding amount (method other), so the ledger posting
+   * is the same as recordPayment. partially_paid is only reached through recordPayment. Voiding
+   * posts a reversing ledger entry for the invoice posting in the same transaction, and is refused
+   * once any payment exists. Returns null when the invoice is not in this organization. Throws on a
+   * move the status graph forbids.
    */
   async transition(orgId: string, id: string, to: InvoiceStatus) {
     return this.db.transaction(async (rawTx) => {
       const tx = rawTx as unknown as AnyDatabase;
-      const [current] = await tx
-        .select()
-        .from(erpInvoices)
-        .where(and(eq(erpInvoices.organizationId, orgId), eq(erpInvoices.id, id)));
+      const current = await this.lock(tx, orgId, id);
       if (!current) return null;
-      if (!TRANSITIONS[current.status as InvoiceStatus]?.includes(to)) {
+      const from = current.status as InvoiceStatus;
+      if (to === "partially_paid" || !TRANSITIONS[from]?.includes(to)) {
         throw new Error(`Cannot move invoice from ${current.status} to ${to}`);
       }
-      // The status in the where clause stops two concurrent moves from both succeeding.
+      if (to === "paid" && Number(current.total) > 0) {
+        const paid = (await this.paidMinor(tx, orgId, [id])).get(id) ?? 0;
+        const outstanding = toMinor(Number(current.total)) - paid;
+        const res = await this.payIn(tx, orgId, current, outstanding, { method: "other" });
+        return res.invoice;
+      }
       const [row] = await tx
         .update(erpInvoices)
         .set({ status: to, issuedAt: to === "issued" ? new Date() : current.issuedAt })
-        .where(and(eq(erpInvoices.id, id), eq(erpInvoices.status, current.status)))
+        .where(eq(erpInvoices.id, id))
         .returning();
-      if (!row) throw new Error(`Cannot move invoice from ${current.status} to ${to}`);
       if (to === "void") {
         // Invoices with a zero total have no posting to reverse.
         const [posting] = await tx
@@ -206,24 +355,7 @@ export class InvoiceService {
           .limit(1);
         if (posting) await new LedgerService(tx).reverse(orgId, posting.id);
       }
-      if (to === "paid" && row.total && Number(row.total) > 0) {
-        // Full payment only: clears the receivable the creation posting opened.
-        const { cash, receivable } = INVOICE_ACCOUNTS;
-        const totalMinor = toMinor(Number(row.total));
-        for (const a of [cash, receivable]) {
-          await this.ledger.ensureAccount(orgId, a.code, a.name, a.type, tx);
-        }
-        await this.ledger.postWithin(tx, orgId, {
-          memo: `Payment for invoice ${row.number}`,
-          currency: row.currency,
-          reference: paymentReference(id),
-          lines: [
-            { account: cash.code, debit: totalMinor },
-            { account: receivable.code, credit: totalMinor },
-          ],
-        });
-      }
-      return row;
+      return row!;
     });
   }
 }

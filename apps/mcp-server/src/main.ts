@@ -1,8 +1,11 @@
+// Must stay the first import: it starts tracing before the pg driver loads. The production
+// bundle hoists external imports, so `pnpm start` also preloads it with --import.
+import { shutdownTelemetry } from "./instrument";
 import { ToolRegistry, registerExampleTools } from "@agilesaas/ai";
 import { authConfigFromEnv, createAuth } from "@agilesaas/auth";
 import { getEnv } from "@agilesaas/config";
 import { createDb, pingDb } from "@agilesaas/db";
-import { createLogger, initTelemetry, installProcessErrorHandlers } from "@agilesaas/observability";
+import { createLogger, installProcessErrorHandlers } from "@agilesaas/observability";
 import { createRateLimiter } from "@agilesaas/security/redis";
 import { toNodeHandler } from "better-auth/node";
 import { createAuthenticator } from "./authenticate";
@@ -11,10 +14,6 @@ import { createMcpHttpServer } from "./http";
 const env = getEnv();
 const logger = createLogger({ service: `${env.SERVICE_NAME}-mcp`, level: env.LOG_LEVEL });
 installProcessErrorHandlers(logger);
-const shutdownTelemetry = initTelemetry({
-  serviceName: `${env.SERVICE_NAME}-mcp`,
-  endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT,
-});
 
 const handle = createDb(env.DATABASE_URL);
 // The protected resource identifier. Access tokens must carry it as their audience.

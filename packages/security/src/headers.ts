@@ -1,15 +1,23 @@
 export interface CspOptions {
   /** Extra origins per directive, merged with safe defaults. */
   directives?: Record<string, string[]>;
-  /** Nonce for inline scripts, if used. */
+  /** Nonce for inline scripts on dynamically rendered responses. */
   nonce?: string;
+  /** Base64 SHA-256 digests of inline scripts in prerendered pages, emitted as 'sha256-...'. */
+  scriptHashes?: string[];
+
   /** Allow 'unsafe-eval' (Next.js dev only). */
   dev?: boolean;
   reportUri?: string;
 }
 
 export function buildCsp(opts: CspOptions = {}): string {
-  const scriptSrc = ["'self'", ...(opts.nonce ? [`'nonce-${opts.nonce}'`] : [])];
+  const scriptSrc = [
+    "'self'",
+    ...(opts.nonce ? [`'nonce-${opts.nonce}'`] : []),
+    ...(opts.scriptHashes ?? []).map((h) => `'sha256-${h}'`),
+  ];
+  // 'unsafe-inline' exists only in development, where Next.js injects unhashed HMR scripts.
   if (opts.dev) scriptSrc.push("'unsafe-eval'", "'unsafe-inline'");
   const defaults: Record<string, string[]> = {
     "default-src": ["'self'"],

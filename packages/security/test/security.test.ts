@@ -32,6 +32,14 @@ describe("headers", () => {
     expect(dev).toContain("'unsafe-eval'");
     expect(dev).not.toContain("upgrade-insecure-requests");
   });
+  it("keeps 'unsafe-inline' out of script-src outside development", () => {
+    const scriptSrc = (csp: string) => csp.split("; ").find((d) => d.startsWith("script-src"))!;
+    expect(scriptSrc(buildCsp())).toBe("script-src 'self'");
+    expect(scriptSrc(buildCsp({ nonce: "abc", scriptHashes: ["h1=", "h2="] }))).toBe(
+      "script-src 'self' 'nonce-abc' 'sha256-h1=' 'sha256-h2='",
+    );
+    expect(scriptSrc(buildCsp({ dev: true }))).toContain("'unsafe-inline'");
+  });
   it("emits next headers", () => {
     expect(securityHeaders()["X-Content-Type-Options"]).toBe("nosniff");
     expect(nextHeaders()[0]?.headers.some((h) => h.key === "Strict-Transport-Security")).toBe(true);

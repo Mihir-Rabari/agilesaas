@@ -1,7 +1,8 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/main.ts"],
+  // instrument.js is preloaded with --import so tracing starts before external deps load.
+  entry: ["src/main.ts", "src/instrument.ts"],
   format: ["esm"],
   platform: "node",
   target: "node22",

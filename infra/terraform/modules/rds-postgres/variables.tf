@@ -40,6 +40,18 @@ variable "multi_az" {
   default = false
 }
 
+variable "create_read_replica" {
+  description = "Create one read replica. Its identifier is in the replica_identifiers output, which the monitoring module alarms on."
+  type        = bool
+  default     = false
+}
+
+variable "replica_instance_class" {
+  description = "Instance class of the replica. Null uses instance_class."
+  type        = string
+  default     = null
+}
+
 variable "backup_retention_days" {
   type    = number
   default = 7

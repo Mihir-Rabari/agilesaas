@@ -56,3 +56,34 @@ test("Inventory page lists an item after it is saved", async ({ page }) => {
   await page.getByRole("button", { name: "Save item" }).click();
   await expect(page.getByRole("cell", { name: "E2E-001" })).toBeVisible();
 });
+
+test("Invoice takes a partial payment and settles to paid", async ({ page }) => {
+  await page.goto(`${WEB_URL}/dashboard/invoices`);
+  await page.getByLabel("Description").fill("Consulting");
+  await page.getByLabel("Quantity").fill("1");
+  await page.getByLabel("Unit price").fill("100");
+  await page.getByRole("button", { name: "Create invoice" }).click();
+  const row = page.getByRole("row", { name: /INV-00001/ });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Issue" }).click();
+  await expect(row.getByText("issued")).toBeVisible();
+
+  await row.getByLabel("Payment amount").fill("40");
+  await row.getByRole("button", { name: "Record payment" }).click();
+  await expect(row.getByText("partially_paid")).toBeVisible();
+  await expect(row.getByRole("cell", { name: "INR 40.00" })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "INR 60.00" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Void" })).toHaveCount(0);
+
+  await row.getByLabel("Payment amount").fill("60.01");
+  await row.getByRole("button", { name: "Record payment" }).click();
+  await expect(row.getByRole("alert")).toContainText("more than the outstanding");
+
+  await row.getByLabel("Payment amount").fill("60");
+  await row.getByRole("button", { name: "Record payment" }).click();
+  await expect(row.getByText("paid", { exact: true })).toBeVisible();
+  // Cells: number, status, tax, total, paid, outstanding.
+  await expect(row.getByRole("cell").nth(4)).toHaveText("INR 100.00");
+  await expect(row.getByRole("cell").nth(5)).toHaveText("INR 0.00");
+  await expect(row.getByRole("button", { name: "Record payment" })).toHaveCount(0);
+});

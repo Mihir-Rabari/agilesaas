@@ -88,6 +88,12 @@ variable "db_multi_az" {
   default = false
 }
 
+variable "db_read_replica" {
+  description = "Create a read replica of the database. The monitoring module alarms on its ReplicaLag."
+  type        = bool
+  default     = false
+}
+
 variable "db_deletion_protection" {
   type    = bool
   default = false
