@@ -57,6 +57,44 @@ async function seedInvoice(): Promise<string> {
   return ((await res.json()).invoice as { id: string }).id;
 }
 
+describe("invoice payments route", () => {
+  it("records partial then final payments, rejects overpayment, audits", async () => {
+    const status = await import("../src/app/api/erp/invoices/[id]/status/route");
+    const pay = await import("../src/app/api/erp/invoices/[id]/payments/route");
+    const id = await seedInvoice(); // total 110.00
+    expect((await pay.POST(post({ amount: 10 }), params(id))).status).toBe(409);
+    await status.POST(post({ status: "issued" }), params(id));
+    audit.length = 0;
+    const part = await pay.POST(post({ amount: 40, method: "cash" }), params(id));
+    expect(part.status).toBe(201);
+    expect((await part.json()).invoice).toMatchObject({
+      status: "partially_paid",
+      outstanding: "70.00",
+    });
+    expect((await pay.POST(post({ amount: 70.01 }), params(id))).status).toBe(422);
+    expect((await pay.POST(post({ amount: -1 }), params(id))).status).toBe(400);
+    expect((await status.POST(post({ status: "void" }), params(id))).status).toBe(409);
+    const last = await pay.POST(post({ amount: 70 }), params(id));
+    expect((await last.json()).invoice.status).toBe("paid");
+    expect(audit.map((a) => a.action)).toEqual(["erp.invoice_payment", "erp.invoice_payment"]);
+    const list = await pay.GET(new Request("http://t/x"), params(id));
+    expect((await list.json()).payments).toHaveLength(2);
+  });
+
+  it("rejects plain members and other organizations", async () => {
+    const pay = await import("../src/app/api/erp/invoices/[id]/payments/route");
+    const id = await seedInvoice();
+    current = { userId: "uc", activeOrganizationId: t.orgId };
+    expect((await pay.POST(post({ amount: 1 }), params(id))).status).toBe(403);
+    expect((await pay.GET(new Request("http://t/x"), params(id))).status).toBe(200);
+    current = { userId: "ub", activeOrganizationId: orgB };
+    expect((await pay.POST(post({ amount: 1 }), params(id))).status).toBe(404);
+    expect((await pay.GET(new Request("http://t/x"), params(id))).status).toBe(404);
+    current = null;
+    expect((await pay.POST(post({ amount: 1 }), params(id))).status).toBe(401);
+  });
+});
+
 describe("invoice status route", () => {
   it("rejects anonymous, non-member and plain-member callers", async () => {
     const status = await import("../src/app/api/erp/invoices/[id]/status/route");

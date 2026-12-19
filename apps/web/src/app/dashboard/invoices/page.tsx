@@ -35,6 +35,8 @@ export default async function InvoicesPage() {
             <TableHead>Status</TableHead>
             <TableHead>Tax</TableHead>
             <TableHead>Total</TableHead>
+            <TableHead>Paid</TableHead>
+            <TableHead>Outstanding</TableHead>
             <TableHead>PDF</TableHead>
             {canWrite && <TableHead>Actions</TableHead>}
           </TableRow>
@@ -51,6 +53,12 @@ export default async function InvoicesPage() {
               </TableCell>
               <TableCell>
                 {i.currency} {i.total}
+              </TableCell>
+              <TableCell>
+                {i.currency} {i.paid}
+              </TableCell>
+              <TableCell>
+                {i.currency} {i.outstanding}
               </TableCell>
               <TableCell>
                 <a className="underline" href={`/api/erp/invoices/${i.id}/pdf`}>

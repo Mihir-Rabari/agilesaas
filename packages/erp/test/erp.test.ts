@@ -6,6 +6,7 @@ import {
   InventoryService,
   InvoiceService,
   LedgerService,
+  OVERPAYMENT,
   computeTotal,
   isInvoiceNumberConflict,
 } from "../src";
@@ -89,6 +90,96 @@ describe("invoices", () => {
       lineItems: [{ description: "Gift", quantity: 1, unitPrice: 0 }],
     });
     expect((await svc.transition(t.orgId, free.id, "void"))?.status).toBe("void");
+  });
+});
+
+describe("partial invoice payments", () => {
+  async function issued(svc: InvoiceService, unitPrice = 100) {
+    const inv = await svc.create(t.orgId, {
+      currency: "EUR",
+      lineItems: [{ description: "Work", quantity: 1, unitPrice, taxRate: 10 }],
+    });
+    await svc.transition(t.orgId, inv.id, "issued");
+    return inv;
+  }
+
+  it("moves to partially_paid, then paid when settled, with balanced postings", async () => {
+    const svc = new InvoiceService(t.db);
+    const ledger = new LedgerService(t.db);
+    const inv = await issued(svc); // total 110.00
+    const first = await svc.recordPayment(t.orgId, inv.id, { amount: 40, method: "upi" });
+    expect(first?.invoice.status).toBe("partially_paid");
+    expect(first?.invoice).toMatchObject({ paid: "40.00", outstanding: "70.00" });
+    expect(first?.payment.ledgerEntryId).toBeTruthy();
+    const second = await svc.recordPayment(t.orgId, inv.id, { amount: 70, reference: "ch-1" });
+    expect(second?.invoice.status).toBe("paid");
+    expect(second?.invoice).toMatchObject({ paid: "110.00", outstanding: "0.00" });
+    const rows = await ledger.trialBalance(t.orgId, "EUR");
+    expect(rows.find((r) => r.code === "1100")?.balance).toBe(0);
+    expect(rows.find((r) => r.code === "1000")?.balance).toBe(11000);
+    expect(await ledger.isBalanced(t.orgId)).toBe(true);
+    expect(await svc.listPayments(t.orgId, inv.id)).toHaveLength(2);
+    expect(await svc.get(t.orgId, inv.id)).toMatchObject({ status: "paid", outstanding: "0.00" });
+    await expect(svc.recordPayment(t.orgId, inv.id, { amount: 1 })).rejects.toThrow(
+      /Cannot record a payment/,
+    );
+  });
+
+  it("rejects overpayment and bad amounts and posts nothing", async () => {
+    const svc = new InvoiceService(t.db);
+    const inv = await issued(svc, 10); // total 11.00
+    await svc.recordPayment(t.orgId, inv.id, { amount: 5 });
+    await expect(svc.recordPayment(t.orgId, inv.id, { amount: 6.01 })).rejects.toThrow(OVERPAYMENT);
+    await expect(svc.recordPayment(t.orgId, inv.id, { amount: 0 })).rejects.toThrow();
+    await expect(svc.recordPayment(t.orgId, inv.id, { amount: 1.005 })).rejects.toThrow();
+    expect(await svc.listPayments(t.orgId, inv.id)).toHaveLength(1);
+    expect((await svc.get(t.orgId, inv.id))?.status).toBe("partially_paid");
+  });
+
+  it("refuses payment on a draft or void invoice and across organizations", async () => {
+    const svc = new InvoiceService(t.db);
+    const draft = await svc.create(t.orgId, {
+      lineItems: [{ description: "W", quantity: 1, unitPrice: 5 }],
+    });
+    await expect(svc.recordPayment(t.orgId, draft.id, { amount: 1 })).rejects.toThrow(/draft/);
+    await svc.transition(t.orgId, draft.id, "void");
+    await expect(svc.recordPayment(t.orgId, draft.id, { amount: 1 })).rejects.toThrow(/void/);
+    const inv = await issued(svc);
+    expect(await svc.recordPayment(crypto.randomUUID(), inv.id, { amount: 1 })).toBeNull();
+  });
+
+  it("blocks voiding once a payment exists", async () => {
+    const svc = new InvoiceService(t.db);
+    const inv = await issued(svc);
+    await svc.recordPayment(t.orgId, inv.id, { amount: 10 });
+    await expect(svc.transition(t.orgId, inv.id, "void")).rejects.toThrow(/Cannot move/);
+    await expect(svc.transition(t.orgId, inv.id, "partially_paid")).rejects.toThrow(/Cannot move/);
+    expect((await svc.get(t.orgId, inv.id))?.status).toBe("partially_paid");
+  });
+
+  it("marking a partly paid invoice paid pays the remaining balance", async () => {
+    const svc = new InvoiceService(t.db);
+    const ledger = new LedgerService(t.db);
+    const inv = await issued(svc);
+    await svc.recordPayment(t.orgId, inv.id, { amount: 10 });
+    expect((await svc.transition(t.orgId, inv.id, "paid"))?.status).toBe("paid");
+    expect(await svc.listPayments(t.orgId, inv.id)).toHaveLength(2);
+    expect((await svc.get(t.orgId, inv.id))?.outstanding).toBe("0.00");
+    expect(await ledger.isBalanced(t.orgId)).toBe(true);
+  });
+
+  it("rolls back the payment row and status when the ledger post fails", async () => {
+    class Failing extends LedgerService {
+      override postWithin(): never {
+        throw new Error("ledger down");
+      }
+    }
+    const good = new InvoiceService(t.db);
+    const inv = await issued(good);
+    const bad = new InvoiceService(t.db, new Failing(t.db));
+    await expect(bad.recordPayment(t.orgId, inv.id, { amount: 10 })).rejects.toThrow("ledger down");
+    expect(await good.listPayments(t.orgId, inv.id)).toHaveLength(0);
+    expect((await good.get(t.orgId, inv.id))?.status).toBe("issued");
   });
 });
 

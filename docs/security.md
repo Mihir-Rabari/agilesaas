@@ -38,6 +38,7 @@ Scopes follow `tools:<verb>`. `tools:read` is for tools that only read data and 
 - RDS storage, Redis at rest and in transit, ECR and the state bucket are encrypted. ECR tags are immutable and images are scanned on push.
 - WAF managed rules: common, known bad inputs, SQL injection, IP reputation, plus a general per-IP rate rule and a lower one for `/api/payments/webhook`. The webhook route also has an app-level per-IP limit before signature verification.
 - Services connect to Postgres as a non-owner role (`DATABASE_URL`). The owner credentials (`MIGRATION_DATABASE_URL`) and `APP_DB_PASSWORD` are used only by the migration job, so a compromised service cannot disable the ledger triggers, drop tables or create objects. The smoke suite checks this on real Postgres in CI.
+- Invoice payments lock the invoice row (`SELECT ... FOR UPDATE`) before reading the paid total, so concurrent payments cannot exceed the invoice total. Overpayment is rejected. Recording a payment needs an `owner` or `admin` role, is rate limited and is audit-logged.
 - No static AWS credentials. The deploy role trusts GitHub OIDC for the named repository and branches only.
 - Secrets reach containers through Secrets Manager references. The execution role can read only the secrets listed for that service.
 - The admin listener rule can restrict by source IP (`admin_allowed_cidrs`).

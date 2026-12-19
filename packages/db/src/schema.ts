@@ -441,6 +441,37 @@ export const erpInvoices = pgTable(
   (t) => [uniqueIndex("erp_invoices_org_number_idx").on(t.organizationId, t.number)],
 );
 
+/**
+ * One row per payment received against an invoice. Amounts are decimal like the invoice total.
+ * The ledger entry holds the matching debit cash / credit receivable posting.
+ */
+export const erpInvoicePayments = pgTable(
+  "erp_invoice_payments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => erpInvoices.id, { onDelete: "cascade" }),
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+    paidAt: timestamp("paid_at").notNull().defaultNow(),
+    method: text("method").notNull().default("other"),
+    reference: text("reference"),
+    ledgerEntryId: text("ledger_entry_id").references(() => ledgerEntries.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("erp_invoice_payments_invoice_idx").on(t.organizationId, t.invoiceId),
+    check("erp_invoice_payments_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
 export const erpInventoryItems = pgTable(
   "erp_inventory_items",
   {
