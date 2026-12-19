@@ -1,0 +1,29 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tools/*"
+
+# Dependencies allowed to run install scripts. esbuild fetches its native binary.
+# core-js, protobufjs and posthog-js scripts are non-essential (postinstall banners).
+allowBuilds:
+  esbuild: true
+  core-js: false
+  protobufjs: false
+  posthog-js: false
+
+# Playwright 1.66.1 is newer than the minimum release age. Pinned exactly, remove once it ages in.
+minimumReleaseAgeExclude:
+  - "@playwright/test@1.66.1"
+  - playwright-core@1.66.1
+  - playwright@1.66.1
+
+# better-auth auto-installs drizzle-kit as a peer. drizzle-kit 0.31 pulls @esbuild-kit/core-utils,
+# which pins esbuild 0.18 (GHSA-67mh-4wv8-2f99). Use a patched esbuild for that dev-time loader.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": "^0.28.2"
+
+permissions:
+  posthog-js:
+    skills: false
+  ai:
+    skills: false

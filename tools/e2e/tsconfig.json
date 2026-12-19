@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "module": "ESNext", "allowImportingTsExtensions": true, "jsx": "preserve" },
+  "include": ["src", "tests", "*.ts"]
+}

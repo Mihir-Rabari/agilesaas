@@ -1,0 +1,5 @@
+bucket         = "your-unique-state-bucket"
+key            = "agilesaas/dev/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "agilesaas-terraform-locks"
+encrypt        = true

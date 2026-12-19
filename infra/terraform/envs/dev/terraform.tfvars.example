@@ -1,0 +1,43 @@
+environment = "dev"
+
+# Without a certificate the ALB serves HTTP only. Use a real ACM certificate for anything public.
+certificate_arn = ""
+
+web_domain   = "dev.example.com"
+admin_domain = "admin.dev.example.com"
+mcp_domain   = "mcp.dev.example.com"
+
+# Restrict the admin app at the load balancer, for example your office or VPN range.
+admin_allowed_cidrs = []
+
+# Admin app policy. The account must also have a verified email.
+admin_emails       = ["you@example.com"]
+admin_ip_allowlist = []
+admin_require_mfa  = true
+
+alarm_email = ""
+
+# Send traces to X-Ray through an ADOT collector sidecar in each task.
+enable_tracing = true
+
+# Mail. The web app refuses to start in production without a real provider.
+# ses: verify the identity first (docs/launch-checklist.md section 7). The identity must be in var.region.
+# smtp: set SMTP_URL in Secrets Manager (it holds a password), see docs/launch-checklist.md section 4.
+mail_provider    = "ses"
+mail_from        = "noreply@example.com"
+contact_to_email = "hello@example.com"
+ses_identity_arn = "arn:aws:ses:us-east-1:123456789012:identity/example.com"
+
+# Razorpay key id is public. Set it and features.payments together (secrets go in Secrets Manager).
+razorpay_key_id = ""
+
+# Feature flags sent to every service. Unlisted flags keep these defaults.
+features = {
+  organizations = true # the CRM, invoices and inventory pages need this
+  mcp           = true
+  ai            = true
+  mfa           = false
+  passkey       = false
+  social_login  = false # also needs GOOGLE_/GITHUB_CLIENT_ID, which Terraform does not set
+  payments      = false
+}

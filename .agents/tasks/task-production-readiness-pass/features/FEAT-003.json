@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-003",
+  "type": "chore",
+  "description": "Production monitoring, tracing, log correlation, migration deploy step, RDS log_statement",
+  "status": "completed",
+  "steps": [
+    "Extend infra/terraform/modules/monitoring: SNS topic (+ email subscription var), dashboards and alarms per service: ALB 5xx rate, TargetResponseTime p95/p99, UnHealthyHostCount, ECS CPU/memory, RDS CPU/connections/FreeStorageSpace/ReplicaLag, Redis CPU/memory/evictions, WAF blocked spikes, log metric filters for error-level pino logs; wire in envs/dev and envs/prod",
+    "ADOT collector sidecar in ecs-service module (optional var), task role X-Ray permissions, OTEL env vars; packages/observability: OTLP exporter to collector, trace id and span id injected into pino logs (mixin), tests",
+    "Error tracking: uncaught/unhandled error logging with trace id through observability",
+    "Migration: one-off ECS task definition (migrator image/command pnpm db:migrate, secrets MIGRATION_DATABASE_URL, APP_DB_PASSWORD, APP_DB_ROLE) in Terraform; deploy.yml runs it with aws ecs run-task, waits, checks exit code, fails deploy before service roll; ensure Docker image includes needed files",
+    "RDS parameter group log_statement=none (or mod) in rds-postgres module with comment; document",
+    "Extend docs/monitoring.md with a runbook per alarm; run scripts/tf-validate.sh"
+  ],
+  "acceptance_criteria": [
+    "scripts/tf-validate.sh passes",
+    "Observability tests pass and assert trace id in log output",
+    "deploy.yml migration step fails the job on nonzero exit"
+  ],
+  "verification": [
+    "Run the verification chain from context.json for touched areas; commit with a conventional message"
+  ],
+  "blocked_reason": null,
+  "findings": "Implemented monitoring module (alarms, dashboards, log metric filters, SNS), ADOT sidecar (enable_adot/enable_tracing), pino trace_id/span_id mixin and level names, X-Ray id generator, process and request error logging, migration-task module, packages/db/Dockerfile, deploy.yml build/migrate/roll jobs, bootstrap IAM additions, RDS parameter group (log_statement=none, log_min_error_statement=panic), docs. Verified: lint, typecheck, test, build, prettier, audit:policy, scripts/tf-validate.sh (needs PATH=/projects/sandbox/.tfbin). Not run (no AWS creds, Docker, Postgres): plan/apply, workflow, Docker builds, collector. Quirks: full turbo test run can time out packages/db PGlite tests under load (passes alone, 37 passed). ReplicaLag alarm only for db_replica_identifiers (none exist). CloudFront WAF not alarmed. Bootstrap must be re-applied for the deploy role. ADOT image v0.51.0 exists in public ECR tag list but never ran."
+}

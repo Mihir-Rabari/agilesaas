@@ -1,0 +1,47 @@
+{
+  "name": "@agilesaas/web",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build && node scripts/csp-hashes.mjs",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@agilesaas/ai": "workspace:*",
+    "@agilesaas/analytics": "workspace:*",
+    "@agilesaas/auth": "workspace:*",
+    "@agilesaas/config": "workspace:*",
+    "@agilesaas/crm": "workspace:*",
+    "@agilesaas/db": "workspace:*",
+    "@agilesaas/erp": "workspace:*",
+    "@agilesaas/integrations": "workspace:*",
+    "@agilesaas/payments": "workspace:*",
+    "@agilesaas/observability": "workspace:*",
+    "@agilesaas/security": "workspace:*",
+    "@agilesaas/ui": "workspace:*",
+    "@ai-sdk/react": "^4.0.206",
+    "@aws-sdk/client-sesv2": "^3.1192.0",
+    "@better-auth/oauth-provider": "^1.7.30",
+    "ai": "^7.1.10",
+    "better-auth": "~1.7.30",
+    "drizzle-orm": "^0.45.0",
+    "gray-matter": "^4.0.3",
+    "next": "^16.5.0",
+    "next-mdx-remote": "^6.0.0",
+    "nodemailer": "^10.6.7",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.3.0",
+    "vitest": "^5.1.2"
+  }
+}

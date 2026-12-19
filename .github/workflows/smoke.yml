@@ -1,0 +1,44 @@
+name: Smoke
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Throwaway credentials for the ephemeral service container below. Not a secret.
+      # Migrations run as the owner. The suite runs as a non-owner app role.
+      MIGRATION_DATABASE_URL: postgres://smoke:smoke@localhost:5432/smoke
+      APP_DB_ROLE: smoke_app
+      APP_DB_PASSWORD: smoke_app_pw
+      DATABASE_URL: postgres://smoke_app:smoke_app_pw@localhost:5432/smoke
+    services:
+      postgres:
+        image: postgres:17.5-alpine
+        env:
+          POSTGRES_USER: smoke
+          POSTGRES_PASSWORD: smoke
+          POSTGRES_DB: smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smoke -d smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: pnpm --filter @agilesaas/db test:smoke
+      - run: pnpm --filter @agilesaas/erp test:smoke

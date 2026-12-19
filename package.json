@@ -1,0 +1,31 @@
+{
+  "name": "agilesaas",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test --concurrency=2",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "new-saas": "node tools/create-saas/src/cli.mjs",
+    "db:generate": "pnpm --filter @agilesaas/db db:generate",
+    "db:migrate": "pnpm --filter @agilesaas/db db:migrate",
+    "bootstrap-admin": "pnpm --filter @agilesaas/db bootstrap-admin",
+    "audit:policy": "node tools/audit-policy/src/check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.3.0",
+    "turbo": "^2.11.17",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.30.0",
+    "vitest": "^5.1.2"
+  }
+}

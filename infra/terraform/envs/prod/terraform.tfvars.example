@@ -1,0 +1,53 @@
+environment = "prod"
+
+certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+
+web_domain   = "example.com"
+admin_domain = "admin.example.com"
+mcp_domain   = "mcp.example.com"
+
+# Required in practice for prod: limit the admin app to known networks.
+admin_allowed_cidrs = ["203.0.113.0/24"]
+
+# Production sizing
+vpc_cidr               = "10.10.0.0/16"
+single_nat_gateway     = false
+db_instance_class      = "db.t4g.small"
+db_multi_az            = true
+db_read_replica        = false # set true for a warm standby or once reads are routed; the ReplicaLag alarm follows
+db_deletion_protection = true
+redis_node_type        = "cache.t4g.small"
+redis_nodes            = 2
+service_min_count      = 2
+service_max_count      = 8
+log_retention_days     = 90
+
+enable_cloudfront          = false
+cloudfront_certificate_arn = ""
+
+alarm_email = "oncall@example.com"
+
+# Send traces to X-Ray through an ADOT collector sidecar in each task.
+enable_tracing = true
+
+# Mail. The web app refuses to start in production without a real provider.
+# ses: verify the identity first (docs/launch-checklist.md section 7). The identity must be in var.region.
+# smtp: set SMTP_URL in Secrets Manager (it holds a password), see docs/launch-checklist.md section 4.
+mail_provider    = "ses"
+mail_from        = "noreply@example.com"
+contact_to_email = "hello@example.com"
+ses_identity_arn = "arn:aws:ses:us-east-1:123456789012:identity/example.com"
+
+# Razorpay key id is public. Set it and features.payments together (secrets go in Secrets Manager).
+razorpay_key_id = ""
+
+# Feature flags sent to every service. Unlisted flags keep these defaults.
+features = {
+  organizations = true # the CRM, invoices and inventory pages need this
+  mcp           = true
+  ai            = true
+  mfa           = false
+  passkey       = false
+  social_login  = false # also needs GOOGLE_/GITHUB_CLIENT_ID, which Terraform does not set
+  payments      = false
+}
