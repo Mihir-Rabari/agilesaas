@@ -1,9 +1,11 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { middleware } from "@/middleware";
 
 const req = (path: string, init: ConstructorParameters<typeof NextRequest>[1] = {}) =>
   new NextRequest(`http://localhost:3000${path}`, init);
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("web middleware", () => {
   it("adds security headers and a request id", async () => {
@@ -17,6 +19,30 @@ describe("web middleware", () => {
   it("allows Razorpay checkout in CSP", async () => {
     const csp = (await middleware(req("/"))).headers.get("content-security-policy");
     expect(csp).toContain("https://checkout.razorpay.com");
+  });
+
+  describe("production script-src", () => {
+    const scriptSrc = (res: Response) =>
+      res.headers
+        .get("content-security-policy")
+        ?.split("; ")
+        .find((d) => d.startsWith("script-src"));
+
+    it("gives dynamic routes a per-request nonce and no 'unsafe-inline'", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      const a = scriptSrc(await middleware(req("/sign-in")));
+      const b = scriptSrc(await middleware(req("/sign-in")));
+      expect(a).toMatch(/^script-src 'self' 'nonce-[A-Za-z0-9+/=]+' https:\/\/checkout/);
+      expect(a).not.toContain("'unsafe-inline'");
+      expect(a).not.toBe(b);
+    });
+
+    it("leaves prerendered routes to the build-time hash policy", async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      const res = await middleware(req("/pricing"));
+      expect(res.headers.get("content-security-policy")).toBeNull();
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+    });
   });
 
   it("redirects anonymous dashboard requests to sign-in", async () => {

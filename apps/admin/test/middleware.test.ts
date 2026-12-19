@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { middleware } from "@/middleware";
 
 const req = (path: string, headers: Record<string, string> = {}) =>
   new NextRequest(`http://localhost:3001${path}`, { headers });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.ADMIN_IP_ALLOWLIST;
 });
 
@@ -22,6 +23,16 @@ describe("admin middleware", () => {
     expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  });
+
+  it("uses a nonce and no 'unsafe-inline' in script-src in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const res = middleware(req("/sign-in"));
+    const scriptSrc = res.headers
+      .get("content-security-policy")!
+      .split("; ")
+      .find((d) => d.startsWith("script-src"))!;
+    expect(scriptSrc).toMatch(/^script-src 'self' 'nonce-[A-Za-z0-9+/=]+'$/);
   });
 
   it("passes requests that carry an admin session cookie", () => {

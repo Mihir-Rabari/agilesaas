@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "install:browser": "playwright install --with-deps chromium",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:csp": "playwright test -c playwright.csp.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

@@ -5,16 +5,18 @@ import { adminSecurityHeaders } from "@/lib/security";
 
 const PUBLIC_PATHS = ["/sign-in", "/api/auth", "/api/health", "/access-denied"];
 
-function finish(res: NextResponse): NextResponse {
-  for (const [k, v] of Object.entries(adminSecurityHeaders())) res.headers.set(k, v);
+function finish(res: NextResponse, nonce?: string): NextResponse {
+  for (const [k, v] of Object.entries(adminSecurityHeaders(undefined, nonce)))
+    res.headers.set(k, v);
   return res;
 }
 
 export function middleware(req: NextRequest): NextResponse {
   // Read directly from process.env: the edge runtime cannot load the full env schema.
+  const nonce = btoa(crypto.randomUUID());
   const allowlist = splitList(process.env.ADMIN_IP_ALLOWLIST ?? "");
   if (!ipAllowed(clientIpFrom(req.headers), allowlist)) {
-    return finish(new NextResponse("Forbidden", { status: 403 }));
+    return finish(new NextResponse("Forbidden", { status: 403 }), nonce);
   }
 
   const { pathname } = req.nextUrl;
@@ -23,9 +25,15 @@ export function middleware(req: NextRequest): NextResponse {
     const url = req.nextUrl.clone();
     url.pathname = "/sign-in";
     url.search = "";
-    return finish(NextResponse.redirect(url));
+    return finish(NextResponse.redirect(url), nonce);
   }
-  return finish(NextResponse.next());
+  // Next.js reads the nonce from the request CSP and stamps it on its inline scripts.
+  const headers = new Headers(req.headers);
+  headers.set(
+    "Content-Security-Policy",
+    adminSecurityHeaders(undefined, nonce)["Content-Security-Policy"] ?? "",
+  );
+  return finish(NextResponse.next({ request: { headers } }), nonce);
 }
 
 export const config = {
