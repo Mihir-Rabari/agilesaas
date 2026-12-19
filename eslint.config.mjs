@@ -17,8 +17,15 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Plain Node scripts have no TypeScript globals config.
-    files: ["tools/**/*.mjs"],
-    languageOptions: { globals: { console: "readonly", process: "readonly" } },
+    files: ["tools/**/*.mjs", "apps/mcp-server/scripts/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        fetch: "readonly",
+        setTimeout: "readonly",
+      },
+    },
   },
   {
     rules: {
